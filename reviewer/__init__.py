@@ -7,4 +7,5 @@ detected name, ID or secret.
 
 from reviewer.redact_logging import install_log_filter
 
+# Runs once, the first time anything imports `reviewer` or one of its modules.
 install_log_filter()

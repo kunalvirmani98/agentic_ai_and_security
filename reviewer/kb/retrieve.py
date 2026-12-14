@@ -40,12 +40,20 @@ def key(framework: str, control_id: str) -> tuple[str, str]:
 
 
 def search_controls(query: str, framework: str | None = None, k: int = 5, table: str = TABLE) -> list[dict]:
+    """The k controls closest in meaning to `query`, optionally in one framework.
+
+    Each result is {framework, id, title, text (first 300 chars), distance}; smaller distance is closer.
+    """
+    # Tests replace the database with an in-memory backend.
     if _backend is not None:
         return _backend.search(query, framework, k)
+    # Embed the query locally and send it as a pgvector literal. <=> is pgvector's cosine
+    # distance operator; ORDER BY it with LIMIT lets Postgres use the HNSW index.
     vector = embed.literal(embed.embed([query])[0])
     where = sql.SQL("WHERE framework = %s") if framework else sql.SQL("")
     query_sql = sql.SQL("""SELECT framework, control_id, title, text, embedding <=> %s::vector AS distance
         FROM {} {} ORDER BY embedding <=> %s::vector LIMIT %s""").format(sql.Identifier(table), where)
+    # Fetch 4x k chunks, because several may belong to the same control and are merged below.
     params = [vector] + ([framework.upper()] if framework else []) + [vector, max(k, 1) * 4]
     with db.connect() as conn:
         rows = conn.execute(query_sql, params).fetchall()
@@ -57,6 +65,7 @@ def search_controls(query: str, framework: str | None = None, k: int = 5, table:
 
 
 def known_controls(table: str = TABLE) -> set[tuple[str, str]]:
+    """Every (framework, control id) key in the knowledge base, normalised with key()."""
     if _backend is not None:
         return {key(*c) for c in _backend.known()}
     with db.connect() as conn:
@@ -66,6 +75,7 @@ def known_controls(table: str = TABLE) -> set[tuple[str, str]]:
 
 
 def format_results(results: list[dict]) -> str:
+    """Render search results as plain text for the model or the terminal."""
     if not results:
         return "No matching controls."
     return "\n".join(f"[{r['framework']} {r['id']}] {r['title']} (distance {r['distance']})\n  {r['text']}"
@@ -73,13 +83,17 @@ def format_results(results: list[dict]) -> str:
 
 
 def make_search_tool(retrieved: set) -> Tool:
+    """Build the search_controls harness Tool; every control it returns is added to `retrieved`."""
     def run(query: str, framework: str | None = None, k: int = 5) -> str:
+        """Tool body: validate the framework, search (at most 10 results), record and format them."""
         if framework and framework.upper() not in FRAMEWORKS:
             return f"ERROR: unknown framework {framework!r}. Use one of: {', '.join(FRAMEWORKS)}"
         results = search_controls(query, framework, min(int(k), 10))
+        # Record what the model was shown: cite.py accepts only controls in this set.
         retrieved.update(key(r["framework"], r["id"]) for r in results)
         return format_results(results)
 
+    # Tool(name, description, JSON schema of the input, function); a local tool, so no MCP pin.
     return Tool("search_controls",
                 "Search the compliance knowledge base (internal policy, GDPR, HIPAA Security Rule, OWASP "
                 "ASVS, SOC 2 IDs) by meaning. Describe the behaviour in the code, e.g. 'patient diagnosis "
@@ -94,6 +108,7 @@ def make_search_tool(retrieved: set) -> Tool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: run one search and print the results. Returns an exit code."""
     parser = argparse.ArgumentParser(description="Search the compliance knowledge base.")
     parser.add_argument("query")
     parser.add_argument("--framework", choices=FRAMEWORKS)

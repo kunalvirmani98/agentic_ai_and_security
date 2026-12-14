@@ -33,6 +33,8 @@ class PinMismatch(BridgeError):
 
 
 def fingerprint(name: str, description: str | None, input_schema: dict) -> str:
+    """SHA-256 hex digest of a tool's name, description and input schema, as one JSON text."""
+    # Any change to any of the three, even one character, gives a completely different digest.
     # sort_keys: the same schema in a different key order is the same tool.
     text = json.dumps({"name": name, "description": description or "",
                        "input_schema": input_schema}, sort_keys=True)
@@ -40,12 +42,14 @@ def fingerprint(name: str, description: str | None, input_schema: dict) -> str:
 
 
 def load_pins(path: Path = PINS_PATH) -> dict:
+    """Read the pins file: {server: {tool: digest}}. A missing file means nothing is pinned yet."""
     return json.loads(path.read_text()) if path.exists() else {}
 
 
 def pin_status(server: str, hashes: dict[str, str], path: Path = PINS_PATH) -> dict[str, str]:
     """{tool: "ok" | "new" | "CHANGED"} for each tool in `hashes`."""
     pinned = load_pins(path).get(server, {})
+    # Not pinned yet -> "new"; same digest -> "ok"; different digest -> "CHANGED".
     return {tool: "new" if tool not in pinned else "ok" if pinned[tool] == digest else "CHANGED"
             for tool, digest in hashes.items()}
 
@@ -53,6 +57,7 @@ def pin_status(server: str, hashes: dict[str, str], path: Path = PINS_PATH) -> d
 def check_pins(server: str, hashes: dict[str, str], path: Path = PINS_PATH,
                repin: bool = False) -> list[str]:
     """Raise PinMismatch on a changed tool (unless repin); pin new tools. Return what was written."""
+    # A changed definition stops the start unless a human asked to re-approve it.
     status = pin_status(server, hashes, path)
     changed = [tool for tool, state in status.items() if state == "CHANGED"]
     if changed and not repin:
@@ -61,6 +66,7 @@ def check_pins(server: str, hashes: dict[str, str], path: Path = PINS_PATH,
             "they were approved. A changed description can smuggle instructions to the model "
             f"(tool poisoning). Read the new definition with `python -m reviewer.mcp_review {server}`; "
             "if it is fine, approve it by adding --repin.")
+    # Trust on first use: new tools (and approved changes) are written to the pins file.
     to_write = [tool for tool, state in status.items() if state != "ok"]
     if to_write:
         pins = load_pins(path)

@@ -29,6 +29,7 @@ DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "gate.yaml"
 
 @dataclass(frozen=True)
 class Override:
+    """One person's request to accept the risk of one finding: which finding, who, why, and from where."""
     finding_id: str
     by: str
     why: str
@@ -36,11 +37,13 @@ class Override:
 
 
 def load_config(path: Path | None = None) -> dict:
+    """The gate rules from a YAML file (default config/gate.yaml), as a dict."""
     return yaml.safe_load(Path(path or DEFAULT_CONFIG).read_text())
 
 
 def overrides_from_approval(report: dict) -> list[Override]:
     """A Temporal accept_risk approval in the report, one override per finding id it names."""
+    # Only an explicit "accept_risk" decision produces overrides; any other decision gives none.
     approval = report.get("approval") or {}
     if approval.get("decision") != "accept_risk":
         return []
@@ -50,6 +53,8 @@ def overrides_from_approval(report: dict) -> list[Override]:
 
 def _allowed(override: Override, config: dict) -> str | None:
     """None if the override may apply; else why not."""
+    # Labels: the person who applied it must be on the allow list (GitHub logins, any case).
+    # Temporal approvals: allowed or not as a whole, by one switch. Anything else is refused.
     rules = config.get("overrides", {})
     if override.source == "label":
         users = {u.lower() for u in rules.get("allowed_users") or []}
@@ -60,8 +65,12 @@ def _allowed(override: Override, config: dict) -> str | None:
 
 
 def evaluate(report: dict, config: dict, overrides: list[Override] = ()) -> dict:
+    """Apply the gate rules to a report. Returns {decision, exit_code, failures, warnings, overrides}."""
+    # An incomplete report may carry only partial_findings; the gate judges whatever it has.
     findings = report.get("findings", report.get("partial_findings", []))
     ids = {f.get("id") for f in findings}
+    # Step 1: sort the overrides. One applies only if its source is allowed AND it names a real
+    # finding. Every override is listed, applied or not, with the reason, for the audit trail.
     listed, accepted = [], set()
     for o in overrides:
         refused = _allowed(o, config) or (None if o.finding_id in ids else "no finding with this id")
@@ -69,11 +78,15 @@ def evaluate(report: dict, config: dict, overrides: list[Override] = ()) -> dict
         if refused is None:
             accepted.add(o.finding_id)
 
+    # Step 2: an incomplete review fails on its own. Overrides cannot rescue it, because they
+    # only ever touch individual findings, and an unfinished review may have missed some.
     failures, warnings = [], []
     if report.get("status") != "complete" and config.get("fail_on_incomplete", True):
         stopped = ", ".join(f"{s.get('specialist')} ({s.get('stop_reason')})"
                             for s in report.get("incomplete_specialists", [])) or report.get("stop_reason", "?")
         failures.append(f"review incomplete: {stopped}")
+    # Step 3: each finding. Blocking = confirmed or needs_human at a configured severity.
+    # An accepted override turns a blocking finding into a warning; it stays visible.
     for f in findings:
         severity, status = f.get("severity"), f.get("status")
         what = f"{severity} {f.get('id')} {f.get('file')}:{f.get('line')}"
@@ -85,6 +98,7 @@ def evaluate(report: dict, config: dict, overrides: list[Override] = ()) -> dict
             failures.append(f"{what}: {status}")
         elif severity in config.get("warn_on", []):
             warnings.append(f"{what}: {status}")
+    # Any failure fails the gate; warnings never do. The exit code is what CI acts on.
     decision = "fail" if failures else "pass"
     return {"decision": decision, "exit_code": 1 if failures else 0, "failures": failures,
             "warnings": warnings, "overrides": listed}
@@ -92,6 +106,8 @@ def evaluate(report: dict, config: dict, overrides: list[Override] = ()) -> dict
 
 def summary_md(result: dict) -> str:
     """The gate's part of the PR comment. Override reasons are people's text: cleaned too."""
+    # clean() flattens to one line, caps the length and neutralises backticks, so a crafted
+    # reason or finding id cannot inject Markdown structure into the PR comment.
     lines = [f"**Gate: {result['decision'].upper()}**"]
     lines += [f"- fail: {clean(x, 200)}" for x in result["failures"]]
     lines += [f"- warn: {clean(x, 200)}" for x in result["warnings"]]

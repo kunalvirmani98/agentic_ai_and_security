@@ -41,6 +41,11 @@ _default_max_retries: int | None = None
 
 
 def set_default_max_retries(max_retries: int | None) -> None:
+    """Set the retry count every later get_client() uses when none is passed.
+
+    Chapter 3's Temporal worker passes 0; None goes back to the SDK default."""
+    # `global` lets this function rebind the module-level variable instead of
+    # creating a local one with the same name.
     global _default_max_retries
     _default_max_retries = max_retries
 
@@ -64,6 +69,7 @@ def get_client(max_retries: int | None = None) -> Any:
     retrying in two layers (SDK and Temporal) multiplies attempts and hides
     failures from the workflow history.
     """
+    # Tests installed a fake: hand it back and never touch the network.
     if _override_client is not None:
         return _override_client
 
@@ -71,6 +77,9 @@ def get_client(max_retries: int | None = None) -> Any:
     # to construct anything.
     import anthropic
 
+    # An explicit argument wins; otherwise fall back to the module-wide default.
+    # Still None means "let the SDK decide", so we do not pass the argument at all.
+    # anthropic.Anthropic() reads ANTHROPIC_API_KEY from the environment itself.
     if max_retries is None:
         max_retries = _default_max_retries
     if max_retries is None:
@@ -79,11 +88,15 @@ def get_client(max_retries: int | None = None) -> Any:
 
 
 def model(role: str) -> str:
-    """Return the model name for `role` ("review", "planner" or "verifier")."""
+    """Return the model name for `role` ("review", "planner" or "verifier").
+
+    Raises ValueError for an unknown role and RuntimeError if its variable is unset."""
+    # A typo in a role name should fail loudly, listing the valid roles.
     if role not in ROLE_ENV_VARS:
         known = ", ".join(sorted(ROLE_ENV_VARS))
         raise ValueError(f"Unknown model role {role!r}; expected one of: {known}")
 
+    # Read the model name from the environment; an empty value counts as missing.
     var = ROLE_ENV_VARS[role]
     value = os.environ.get(var, "").strip()
     if not value:
@@ -97,18 +110,31 @@ def model(role: str) -> str:
 def redact_request(request: dict) -> dict:
     """A copy with the system prompt, every message and every tool result redacted
     (Chapter 7). The caller's conversation keeps the real text; only this copy is sent."""
+    # The Redactor for the current review. Using the same one for every call keeps
+    # placeholders stable, so a name becomes the same placeholder each time.
     r = redact.current()
+    # A shallow copy: we replace keys on `out` and never mutate the caller's dict.
     out = dict(request)
     if isinstance(out.get("system"), str):
         out["system"] = r.redact(out["system"], "text")
+    # Only "user" turns carry outside text (the task and tool results). Assistant
+    # turns were written by the model from already-redacted input, so they pass as is.
+    # {**m, "content": ...} copies the message dict with one key replaced.
     out["messages"] = [{**m, "content": _redact_content(r, m["content"])} if m.get("role") == "user" else m
                        for m in request.get("messages", [])]
     return out
 
 
 def _redact_content(r: "redact.Redactor", content: Any) -> Any:
+    """Redact one message's content: a plain string, or a list of content blocks.
+
+    Returns new blocks; the originals are left untouched."""
+    # Anthropic message content is either a string or a list of typed blocks.
     if isinstance(content, str):
         return r.redact(content, "text")
+    # Block shapes: {"type": "text", "text": ...} and
+    # {"type": "tool_result", "tool_use_id": ..., "content": ...}. Other block types,
+    # and tool results whose content is a list rather than a string, pass unchanged.
     blocks = []
     for block in content:
         if isinstance(block, dict) and block.get("type") == "text":
@@ -120,15 +146,22 @@ def _redact_content(r: "redact.Redactor", content: Any) -> Any:
 
 
 def count_tokens(client: Any, **request: Any) -> Any:
+    """Ask the API how many input tokens `request` would use; the result has .input_tokens.
+
+    The request is redacted first, so counting sends nothing the real call would not."""
     return client.messages.count_tokens(**redact_request(request))
 
 
 def call_model(client: Any, **request: Any) -> Any:
     """client.messages.create(**request), redacted, inside a span with model, tokens and stop reason."""
+    # Redact first: everything below, including the span, sees only the redacted copy.
     request = redact_request(request)
     model_name = request.get("model", "")
+    # Chapter 6: the span is named and tagged with OpenTelemetry's GenAI conventions,
+    # so trace viewers such as Langfuse recognise it as a model call.
     with telemetry.span(f"chat {model_name}", {"gen_ai.operation.name": "chat",
                                                 "gen_ai.provider.name": "anthropic"}) as span:
+        # record_content stores prompt and answer only when TRACE_CONTENT=on.
         telemetry.record_content(span, "gen_ai.prompt", request.get("messages"))
         response = client.messages.create(**request)
         telemetry.record_model_call(span, model_name, response.usage, response.stop_reason)
@@ -153,6 +186,8 @@ def is_context_overflow(exc: BaseException) -> bool:
     """True if the API refused a request because the prompt was too long."""
     import anthropic
 
+    # The SDK has no dedicated exception for this, so we match a 400 Bad Request
+    # by its message text.
     text = str(exc).lower()
     return isinstance(exc, anthropic.BadRequestError) and (
         "too long" in text or "context window" in text or "context length" in text)
@@ -168,19 +203,26 @@ def forced_tool_call(role: str, system: str, messages: list[dict], tool: dict,
     """
     import anthropic
 
+    # The settings both attempts share; only system and tool_choice differ.
     client = get_client()
     request = {"model": model(role), "max_tokens": max_tokens, "messages": messages, "tools": [tool]}
+    # First attempt: tool_choice {"type": "tool", "name": ...} forces that one tool.
     try:
         response = call_model(
             client, **request, system=system, tool_choice={"type": "tool", "name": tool["name"]})
     except anthropic.BadRequestError as exc:
+        # Any other bad request is a real bug, so let it propagate.
         if "tool_choice" not in str(exc):
             raise
+        # Fallback: let the model choose ("auto") but tell it plainly to use the tool.
         response = call_model(
             client, **request, system=f"{system}\n\nAnswer only by calling the {tool['name']} tool.",
             tool_choice={"type": "auto"})
     tokens = response.usage.input_tokens + response.usage.output_tokens
+    # The answer is the input of the tool_use block that named our tool. A tool_use
+    # block carries .name and .input (the arguments as a dict, already parsed from JSON).
     for block in response.content:
         if block.type == "tool_use" and block.name == tool["name"]:
             return block.input, tokens
+    # The model answered in text only (possible in the "auto" fallback).
     return None, tokens

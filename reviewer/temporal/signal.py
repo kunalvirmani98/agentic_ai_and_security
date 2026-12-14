@@ -15,6 +15,11 @@ from reviewer.temporal.workflow import DECISIONS, ReviewWorkflow, workflow_id
 
 
 async def main(argv: list[str] | None = None) -> None:
+    """Parse the command line and send the decision to the commit's workflow as a signal.
+
+    A signal is a one-way message to a running workflow: Temporal stores it in the
+    history and calls the workflow's @workflow.signal method (ReviewWorkflow.approve).
+    """
     parser = argparse.ArgumentParser(description="Approve or block a review awaiting a decision.")
     parser.add_argument("sha")
     parser.add_argument("decision", choices=DECISIONS)
@@ -24,10 +29,11 @@ async def main(argv: list[str] | None = None) -> None:
                         help="a finding id whose risk is accepted (repeatable)")
     args = parser.parse_args(argv)
 
+    # A handle addresses an existing workflow by id; it does not start anything.
     handle = (await connect()).get_workflow_handle(workflow_id(full_sha(args.sha)))
     await handle.signal(ReviewWorkflow.approve, Approval(args.decision, args.by, args.note, args.finding))
     print(f"Sent {args.decision!r} by {args.by} to {handle.id}")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main())  # run the async main() to completion on a fresh event loop

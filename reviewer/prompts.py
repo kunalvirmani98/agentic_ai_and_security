@@ -11,6 +11,7 @@ as obeying instructions hidden in the code, citing diff positions instead of
 file lines, or stopping without a report.
 """
 
+# Chapter 1's system prompt: role, goal, rules, and how to finish.
 REVIEWER_SYSTEM = """\
 # Role
 You are a security and compliance code reviewer for a small Flask clinic
@@ -53,6 +54,7 @@ vulnerable dependencies.
 
 
 def make_task(commit: str) -> str:
+    """The first user message of a review: which commit to review and how to report."""
     return (f"Review commit {commit} of the clinic app repository. "
             "Report its security and compliance issues with submit_report.")
 
@@ -81,6 +83,7 @@ _SPECIALIST_RULES = """
   found nothing in your area.
 """
 
+# Each specialist prompt is its own role and goal, plus the shared rules above.
 SECURITY_SYSTEM = """\
 # Role
 You are the SECURITY specialist reviewing one commit of a Flask clinic app.
@@ -131,6 +134,7 @@ exactly as search_controls returned it, e.g. {"framework": "INTERNAL", "id":
 review: the report will be rejected.
 """ + _SPECIALIST_RULES
 
+# The planner only routes: it picks specialists and writes each a short brief.
 PLANNER_SYSTEM = """\
 You route a code review; you do not review the code yourself.
 
@@ -146,6 +150,7 @@ commit needs and write each one a brief of one to three sentences saying
 which files and changes to look at first. Answer by calling submit_plan.
 """
 
+# The verifier checks one finding on its own, and is told to try to refute it, not confirm it.
 VERIFIER_SYSTEM = """\
 You are an independent verifier. Another reviewer made the claim below.
 Your job is to try to REFUTE it using only the code you are shown.

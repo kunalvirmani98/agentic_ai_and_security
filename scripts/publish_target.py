@@ -27,6 +27,7 @@ from scripts.seed_tools import SeedError
 from scripts.seeds import SEEDS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# Course file -> where it goes in the published repo.
 CI_FILES = {"ci/github/review.yml": ".github/workflows/review.yml",
             "ci/bitbucket/bitbucket-pipelines.yml": "bitbucket-pipelines.yml",
             "ci/pre-commit/.pre-commit-config.yaml": ".pre-commit-config.yaml"}
@@ -34,6 +35,7 @@ CI_MESSAGE = "Add CI security review and pre-commit checks"
 
 
 def commit_all(repo: Path, message: str, index: int) -> str:
+    """Stage every change and commit it with a fixed date (`index` days in); return the new SHA."""
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", message, when=FIRST_COMMIT_TIME + index * 86400)
     return git(repo, "rev-parse", "HEAD")
@@ -41,7 +43,10 @@ def commit_all(repo: Path, message: str, index: int) -> str:
 
 def seed_branch(repo: Path, seed, sha: str, index: int) -> str:
     """seed/<id> from main with only this seed's change. Returns how it was made."""
+    # "checkout -B" creates the branch at main, or resets it there if it already exists.
     git(repo, "checkout", "-q", "-B", f"seed/{seed.id}", "main")
+    # First try: copy the seed's original commit onto main (--allow-empty also accepts a commit
+    # that was empty to begin with). A conflict makes git fail, so undo the half-done pick.
     try:
         git(repo, "cherry-pick", "--allow-empty", sha)
         return "cherry-pick"
@@ -53,23 +58,32 @@ def seed_branch(repo: Path, seed, sha: str, index: int) -> str:
 
 
 def build(target: Path, out: Path, key_path: Path = DEFAULT_KEY) -> dict:
+    """Make the publishable repo at `out` from the built target repo: main plus one branch per seed.
+
+    Returns {"repo", "main", "branches": {branch: how it was made}, "skipped": {seed id: why}}.
+    """
+    # The answer key gives each seed's commit SHA in work/target.
     key = {entry["id"]: entry for entry in json.loads(key_path.read_text())}
     reset_dir(out)
     out.rmdir()  # git clone wants to create it
+    # --no-hardlinks copies the object files instead of sharing them with work/target.
     git(REPO_ROOT, "clone", "-q", "--no-hardlinks", str(target), str(out))
+    # main = the root commit (the one with no parents: the clean app) plus the CI files.
     base = git(out, "rev-list", "--max-parents=0", "HEAD").split()[-1]
     git(out, "checkout", "-q", "-B", "main", base)
     for source, dest in CI_FILES.items():
         (out / dest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO_ROOT / source, out / dest)
     main = commit_all(out, CI_MESSAGE, 1)
+    # One branch per seed; a seed that cannot be applied on its own is skipped, not fatal.
     branches, skipped = {}, {}
     for index, seed in enumerate(SEEDS, 2):
         try:
             branches[f"seed/{seed.id}"] = seed_branch(out, seed, key[seed.id]["sha"], index)
         except (SeedError, subprocess.CalledProcessError, KeyError) as exc:
-            git(out, "reset", "-q", "--hard")
+            git(out, "reset", "-q", "--hard")  # throw away a half-applied seed
             skipped[seed.id] = f"{type(exc).__name__}: {exc}"
+    # Tidy up: keep only main and the seed branches, and drop the remote the clone came from.
     git(out, "checkout", "-q", "main")
     for name in git(out, "branch", "--format=%(refname:short)").split():
         if name != "main" and name not in branches:
@@ -79,6 +93,8 @@ def build(target: Path, out: Path, key_path: Path = DEFAULT_KEY) -> dict:
 
 
 def remote_url(host: str, path: str, https: bool) -> str:
+    """Build the push URL for OWNER/REPO on `host`, as SSH (git@host:...) or HTTPS."""
+    # Exactly one "/", and no leading "-" that git could read as a command-line option.
     if not path.count("/") == 1 or path.startswith("-"):
         raise SystemExit(f"Expected OWNER/REPO, got {path!r}")
     return f"https://{host}/{path}.git" if https else f"git@{host}:{path}.git"
@@ -86,14 +102,17 @@ def remote_url(host: str, path: str, https: bool) -> str:
 
 def push(repo: Path, url: str, branches: list[str]) -> None:
     """Plain git (your config and credentials); refuses a remote that already has refs."""
+    # "ls-remote" lists the refs (branches, tags) a remote has; a new empty repo prints nothing.
     existing = subprocess.run(["git", "ls-remote", url], cwd=repo, capture_output=True, text=True)
     if existing.returncode != 0:
         raise SystemExit(f"Cannot reach {url}: {existing.stderr.strip()}")
     if existing.stdout.strip():
         raise SystemExit(f"{url} is not empty; create an empty repository and try again.")
+    # Push main and every seed branch in one go; check=True raises if the push fails.
     subprocess.run(["git", "push", "--quiet", url, "main", *branches], cwd=repo, check=True)
 
 
+# Printed after a push: the settings this script cannot make for you.
 NEXT_STEPS = """
 Next, by hand:
 GitHub ({github}):
@@ -113,6 +132,7 @@ Bitbucket ({bitbucket}):
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Command-line entry: build work/publish, push it to the named hosts, print the next steps."""
     parser = argparse.ArgumentParser(description="Publish work/target with one branch per seed.")
     parser.add_argument("--github", metavar="OWNER/REPO")
     parser.add_argument("--bitbucket", metavar="WORKSPACE/REPO")
@@ -122,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not (args.github or args.bitbucket or args.dry_run):
         parser.error("give --github and/or --bitbucket (or --dry-run)")
+    # Build and report what was made; skipped seeds go to stderr.
     result = build(target_path(), args.out)
     print(f"Built {result['repo']}: main + {len(result['branches'])} seed branches")
     for branch, how in result["branches"].items():
@@ -130,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  SKIPPED seed/{seed_id}: {why}", file=sys.stderr)
     if args.dry_run:
         return 0
+    # Push to each host that was named on the command line.
     for host, path in (("github.com", args.github), ("bitbucket.org", args.bitbucket)):
         if path:
             url = remote_url(host, path, args.https)

@@ -25,15 +25,20 @@ from mcp.types import ToolAnnotations
 
 from servers.common import REPO_ROOT
 
+# MCPServer is the SDK's high-level server: @mcp.tool() turns a plain function into a
+# tool, using its name, type hints (the input schema) and docstring (the description).
 DEFAULT_CONTEXT = REPO_ROOT / "target_app" / "app_context.json"
 mcp = MCPServer("app-context", log_level="WARNING")
 READ_ONLY = ToolAnnotations(read_only_hint=True)
 
 
 def context() -> dict:
+    """Load the team's app context (routes, tables, classification levels) from its JSON file."""
     return json.loads(Path(os.environ.get("APP_CONTEXT_PATH") or DEFAULT_CONTEXT).read_text())
 
 
+# Tool: what one route requires (login, roles, owner checks), so the model can compare
+# it with what the code enforces. The docstring below is the tool description; it is pinned.
 @mcp.tool(annotations=READ_ONLY)
 def get_route_policy(path: str) -> dict:
     """Get the access requirements for one route of the clinic app.
@@ -51,14 +56,18 @@ def get_route_policy(path: str) -> dict:
     that only checks login is then an authorization bypass (CWE-639). Rate limits are enforced by the proxy, not the app code.
     An unknown path returns {"error", "known_routes"}: pick from that list.
     """
+    # Read the file on every call, so an edited context applies without a restart.
     data = context()
     policy = data["routes"].get(str(path).strip())
+    # A miss lists the known routes, so the model's next call can pick a real one.
     if policy is None:
         return {"error": f"No policy for route {path!r}.", "known_routes": list(data["routes"])}
     return {"route": path, **policy, "roles_defined": data["roles"],
             "rate_limit_note": data["rate_limit_note"]}
 
 
+# Tool: the data classification of each column in one table (public ... special_category).
+# The docstring below is the tool description; it is pinned.
 @mcp.tool(annotations=READ_ONLY)
 def get_field_classification(table: str) -> dict:
     """Get the data classification of every column in one database table.
@@ -79,5 +88,6 @@ def get_field_classification(table: str) -> dict:
     return {"table": table, "columns": columns, "levels": data["classification_levels"]}
 
 
+# mcp.run() serves over stdio by default: requests arrive on stdin, answers go to stdout.
 if __name__ == "__main__":
     mcp.run()

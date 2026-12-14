@@ -30,15 +30,22 @@ API = "https://api.bitbucket.org/2.0"
 REPORT_ID = "agentic-review"
 BATCH = 100
 MARKER = "<!-- agentic-reviewer:report -->"
+# Code Insights annotation severities; Bitbucket has no "info", so it maps to LOW.
 SEVERITY = {"critical": "CRITICAL", "high": "HIGH", "medium": "MEDIUM", "low": "LOW", "info": "LOW"}
 
 
 def repo_path() -> str:
+    """"repositories/<workspace>/<repo slug>" from the variables Bitbucket Pipelines sets."""
     workspace = os.environ.get("BITBUCKET_WORKSPACE") or os.environ["BITBUCKET_REPO_OWNER"]
     return f"repositories/{workspace}/{os.environ['BITBUCKET_REPO_SLUG']}"
 
 
 def report_body(report: dict, result: dict) -> dict:
+    """The Code Insights report: title, PASSED/FAILED from the gate, details, and data fields.
+
+    Code Insights attaches reports to a commit and shows them on its pull request; the `data`
+    fields appear as a small table (status, max severity and a count per severity).
+    """
     found = report.get("findings", report.get("partial_findings", []))
     counts = {s: sum(f.get("severity") == s for f in found) for s in ("critical", "high", "medium", "low")}
     return {"title": "Agentic security review", "report_type": "SECURITY", "reporter": "agentic-reviewer",
@@ -52,6 +59,8 @@ def report_body(report: dict, result: dict) -> dict:
 
 
 def annotation_bodies(report: dict) -> list[dict]:
+    """One Code Insights annotation per finding with a file, with model text cleaned and capped."""
+    # external_id is our own id for each annotation: the report id plus the finding id.
     found = report.get("findings", report.get("partial_findings", []))
     return [{"external_id": f"{REPORT_ID}-{f.get('id')}", "annotation_type": "VULNERABILITY",
              "severity": SEVERITY.get(f.get("severity"), "LOW"), "path": f["file"], "line": int(f.get("line") or 1),
@@ -62,18 +71,25 @@ def annotation_bodies(report: dict) -> list[dict]:
 
 def publish_insights(commit: str, report: dict, result: dict, send=request) -> int:
     """PUT the report, then POST annotations in batches of BATCH. Returns the number of requests."""
+    # PUT creates or replaces the report under our fixed REPORT_ID, so a re-run overwrites it.
     url = f"{INSIGHTS_API}/{repo_path()}/commit/{commit}/reports/{REPORT_ID}"
     send("PUT", url, {}, report_body(report, result), proxy=PROXY)
     notes = annotation_bodies(report)
     for start in range(0, len(notes), BATCH):
         send("POST", f"{url}/annotations", {}, notes[start:start + BATCH], proxy=PROXY)
+    # One PUT plus the number of batches. -(-n // b) is ceiling division: 250 notes -> 3 batches.
     return 1 + -(-len(notes) // BATCH)
 
 
 def upsert_comment(pr: str, body: str, token: str, send=request) -> str:
+    """Edit our earlier PR comment (found by MARKER) if there is one, else create it.
+
+    Returns "updated" or "created". This call goes direct to the HTTPS API with the token.
+    """
     auth = {"Authorization": f"Bearer {token}"}
     url = f"{API}/{repo_path()}/pullrequests/{pr}/comments"
     page = send("GET", f"{url}?pagelen=100", auth) or {}
+    # Bitbucket pages results as {"values": [...], "next": <url of the next page>}.
     while True:
         for comment in page.get("values", []):
             if MARKER in ((comment.get("content") or {}).get("raw") or ""):
@@ -82,13 +98,16 @@ def upsert_comment(pr: str, body: str, token: str, send=request) -> str:
         if not page.get("next"):
             break
         page = send("GET", page["next"], auth) or {}
+    # No earlier comment on any page: create a new one.
     send("POST", url, auth, {"content": {"raw": f"{MARKER}\n{body}"}})
     return "created"
 
 
 def publish(report: dict, ctx: dict, result: dict, send=request) -> list[str]:
+    """Code Insights report on the head commit, plus a PR comment if a token is set. Returns what was done."""
     done = [f"code insights: {publish_insights(ctx['head'], report, result, send)} request(s)"]
     if ctx.get("pr"):
+        # The comment needs a token the proxy does not provide; skip it with a warning, never fail.
         token = os.environ.get("BITBUCKET_ACCESS_TOKEN", "")
         if not token:
             print("WARNING: BITBUCKET_ACCESS_TOKEN (a repository access token in a secured variable) "

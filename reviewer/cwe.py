@@ -16,11 +16,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+# Lowest to highest: a severity's position in this list is its rank.
 SEVERITIES = ["info", "low", "medium", "high", "critical"]
 
 
+# frozen=True makes instances read-only, so no code can change a CWE's default by accident.
 @dataclass(frozen=True)
 class CWE:
+    """One weakness the checker may report: its ID, names, default severity and our description."""
     id: str
     name: str         # the official CWE title
     short: str        # an identifier for SARIF rule names
@@ -28,6 +31,8 @@ class CWE:
     description: str
 
 
+# CWE ID -> CWE, e.g. CWES["CWE-89"].severity == "high". The dict comprehension
+# keys each entry by its own id, so the IDs are written only once.
 CWES = {c.id: c for c in [
     CWE("CWE-89", "Improper Neutralization of Special Elements used in an SQL Command",
         "SqlInjection", "high", "User input reaches an SQL statement without parameters."),
@@ -96,6 +101,7 @@ INJECTION_CLASS = {"CWE-89", "CWE-22", "CWE-78", "CWE-79", "CWE-502", "CWE-1427"
 
 
 def shift(severity: str, steps: int) -> str:
+    """Move `severity` up (steps > 0) or down (steps < 0) the SEVERITIES list, staying between low and critical."""
     index = SEVERITIES.index(severity) + steps
     return SEVERITIES[max(1, min(index, len(SEVERITIES) - 1))]  # never below "low"
 
@@ -103,8 +109,11 @@ def shift(severity: str, steps: int) -> str:
 def rubric(cwe: str, requires_login: bool | None = None, special_category_data: bool = False,
            exploitability: str = "moderate") -> tuple[str, list[str]]:
     """Return (severity, factors applied). Unknown facts (None) change nothing."""
+    # Start from the CWE's default severity and record it as the first factor.
     severity, factors = CWES[cwe].severity, [f"{cwe} default: {CWES[cwe].severity}"]
+    # Each fact moves the severity one step; every step taken is written down.
     steps = 0
+    # `is False`, not `not`: None (no route reaches the code) must not count as "no login".
     if requires_login is False:
         steps += 1
         factors.append("reachable without login: +1")
@@ -114,6 +123,7 @@ def rubric(cwe: str, requires_login: bool | None = None, special_category_data: 
     if exploitability == "hard":
         steps -= 1
         factors.append("hard to exploit (needs precise timing or local access): -1")
+    # Apply the net change once; shift() keeps the result between low and critical.
     result = shift(severity, steps)
     if steps:
         factors.append(f"result: {result}")

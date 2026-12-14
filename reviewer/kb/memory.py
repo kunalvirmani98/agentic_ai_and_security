@@ -16,6 +16,8 @@ TABLE = "finding_memory"
 
 
 def create(conn, dim: int) -> None:
+    """Create the finding_memory table (text, vector and subject tag) and its tag index, if missing."""
+    # The index on subject_tag makes erasure by tag a fast lookup rather than a full scan.
     conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
     conn.execute(sql.SQL("""CREATE TABLE IF NOT EXISTS {} (
         id bigserial PRIMARY KEY, subject_tag text NOT NULL, text text NOT NULL,
@@ -25,6 +27,7 @@ def create(conn, dim: int) -> None:
 
 
 def remember(tag: str, texts: list[str]) -> int:
+    """Embed and store `texts` under the subject `tag`; return how many rows were written."""
     with db.connect() as conn:
         create(conn, embed.dimension())
         with conn.cursor() as cur:
@@ -35,10 +38,12 @@ def remember(tag: str, texts: list[str]) -> int:
 
 
 def exists(conn) -> bool:
+    """True if the table exists; to_regclass returns NULL (None) for a missing table instead of failing."""
     return conn.execute("SELECT to_regclass(%s)", (TABLE,)).fetchone()[0] is not None
 
 
 def count(tag: str) -> int:
+    """How many stored rows carry `tag` (0 if the table was never created)."""
     with db.connect() as conn:
         if not exists(conn):
             return 0
@@ -47,6 +52,7 @@ def count(tag: str) -> int:
 
 
 def erase(tag: str) -> int:
+    """Delete every row carrying `tag`; return how many were deleted (0 if there is no table)."""
     with db.connect() as conn:
         if not exists(conn):
             return 0

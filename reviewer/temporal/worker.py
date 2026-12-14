@@ -20,6 +20,7 @@ from reviewer.temporal.workflow import TASK_QUEUE, ReviewWorkflow
 
 
 def crash_on_ctrl_c() -> None:
+    """Make Ctrl-C end the process at once, with no clean-up (exit code 130 = 128 + SIGINT)."""
     # The lab kills this worker on purpose. A polite shutdown would wait for
     # the model call in flight to finish; exiting at once behaves like a real
     # crash, and Temporal's heartbeat timeout is what notices and retries.
@@ -27,6 +28,11 @@ def crash_on_ctrl_c() -> None:
 
 
 async def main() -> None:
+    """Connect to Temporal and run a worker for the review workflow and its activities until killed.
+
+    A worker polls a task queue on the Temporal server and runs whatever workflow and
+    activity tasks it finds there. The server itself never runs our code.
+    """
     llm.require_api_key()
     faults.from_env()  # Chapter 6, Topic 59: BREAK=mystery applies in the worker, where the work runs
     crash_on_ctrl_c()
@@ -38,6 +44,7 @@ async def main() -> None:
         worker = Worker(client, task_queue=TASK_QUEUE, workflows=[ReviewWorkflow],
                         activities=[plan_activity, specialist_activity, verify_and_merge_activity],
                         activity_executor=executor)
+        # worker.run() polls until the process stops.
         print(f"Worker on task queue {TASK_QUEUE!r} at {address}. Ctrl-C to stop.")
         await worker.run()
 

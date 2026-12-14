@@ -14,10 +14,12 @@ from reviewer.tools import REPO_ROOT
 
 
 class NoDatabase(RuntimeError):
+    """No usable database: DATABASE_URL is unset or Postgres cannot be reached. Callers degrade or skip."""
     pass
 
 
 def url() -> str:
+    """DATABASE_URL from the environment or .env; raises NoDatabase if it is unset or still a placeholder."""
     load_dotenv(REPO_ROOT / ".env")
     value = os.environ.get("DATABASE_URL", "")
     if not value or "CHANGE_ME" in value:
@@ -27,6 +29,9 @@ def url() -> str:
 
 
 def connect():
+    """Open a psycopg (Postgres driver) connection; raises NoDatabase if the server cannot be reached."""
+    # Imported here, not at the top, so code that never touches the database does not need psycopg.
+    # A short connect_timeout makes a missing container fail in seconds rather than hang.
     import psycopg
 
     try:
@@ -39,6 +44,7 @@ def connect():
 def available() -> bool:
     """For tests and demos: is a pgvector database reachable right now?"""
     try:
+        # psycopg's `with connection` closes it at the end of the block.
         with connect() as conn:
             conn.execute("SELECT 1")
         return True

@@ -21,14 +21,19 @@ from pathlib import Path
 
 from reviewer.tools import REPO_ROOT
 
-TAG = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+TAG = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")  # safe in file names, span attributes and IDs
 
 
 def registry_path() -> Path:
+    """Where the subject registry lives: SUBJECTS_FILE, else work/subjects.jsonl."""
     return Path(os.environ.get("SUBJECTS_FILE") or REPO_ROOT / "work" / "subjects.jsonl")
 
 
 def check(tag: str) -> str:
+    """Return `tag` unchanged if it is a valid subject tag; raise ValueError if not.
+
+    Also used as argparse's type= for --subject, so a bad tag fails at the command line.
+    """
     if not isinstance(tag, str) or not TAG.match(tag):
         raise ValueError(f"Subject tags are 1-64 of A-Z a-z 0-9 _ . : - (got {tag!r})")
     return tag
@@ -40,6 +45,7 @@ def attributes(tag: str | None) -> dict:
 
 
 def record(tag: str, store: str, ref: str) -> None:
+    """Append one line to the registry: this tag has something in `store` (e.g. "trace") under `ref`."""
     path = registry_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as out:
@@ -48,16 +54,19 @@ def record(tag: str, store: str, ref: str) -> None:
 
 
 def entries() -> list[dict]:
+    """Every registry line as a dict; an empty list if there is no registry yet."""
     path = registry_path()
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
 
 def refs(tag: str, store: str) -> list[str]:
+    """The distinct refs recorded for `tag` in `store`, sorted."""
     return sorted({e["ref"] for e in entries() if e["tag"] == tag and e["store"] == store})
 
 
 def forget(tag: str) -> int:
     """Drop the tag's lines from the registry itself: the last trace of it, once all else is gone."""
+    # Rewrite the file without the tag's lines; returns how many were removed.
     kept = [e for e in entries() if e["tag"] != tag]
     removed = len(entries()) - len(kept)
     if removed:
