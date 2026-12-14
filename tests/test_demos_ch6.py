@@ -1,4 +1,4 @@
-"""Chapter 6 (demos): d01 needs a key and Langfuse, and says which is missing."""
+"""Chapter 6 (demos): d01 needs a key and Langfuse and says which is missing; d02 runs offline."""
 
 import os
 import subprocess
@@ -22,3 +22,17 @@ def test_d01_needs_a_key(tmp_path):
 def test_d01_needs_langfuse(tmp_path):
     result = run_demo(tmp_path, ANTHROPIC_API_KEY="not-used", LANGFUSE_HOST="")
     assert result.returncode == 1 and "This demo needs Langfuse" in result.stderr
+
+
+def test_d02_trace_tour_answers_from_the_trace(tmp_path):
+    env = {**os.environ, "TARGET_REPO": str(tmp_path / "none"), "ANTHROPIC_API_KEY": "",
+           "DATABASE_URL": "", "LANGFUSE_HOST": "", "TRACE_FILE": str(tmp_path / "spans.jsonl")}
+    result = subprocess.run([sys.executable, "-m", "demos.ch6.d02_trace_tour"], cwd=REPO_ROOT, env=env,
+                            capture_output=True, text=True, timeout=180)
+    assert result.returncode == 0, result.stderr
+    out = result.stdout
+    assert "status complete" in out and "18 spans" in out
+    assert out.count("✗ tool.error") == 2 and "Path escapes the repository" in out
+    assert "NoDatabase: DATABASE_URL is not set" in out and "'compliance', which still reported 'submitted'" in out
+    assert "26,605 tokens" in out and "4,200 → 4,500 → 7,900 → 9,400" in out
+    assert not (tmp_path / "spans.jsonl").exists()  # the demo keeps its spans in memory

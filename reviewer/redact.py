@@ -26,7 +26,8 @@ Detectors (merged, the longer span wins an overlap):
   model from Hugging Face, after which HF_HUB_OFFLINE=1 keeps it local.
 
 Python source is redacted only inside STRING and COMMENT tokens, so it still
-parses. REDACT=1 by default; REDACT=0 switches redaction off. Choke points:
+parses. Those tokens are also checked on their own, because the code around
+a string can hide a name from NER (db.find(name="Maria Ortega") did). REDACT=1 by default; REDACT=0 switches redaction off. Choke points:
 llm.py (every request), telemetry.py (every exporter), redact_logging.py
 (every log record) and review.py (the report).
 
@@ -54,6 +55,18 @@ WRAPPED = re.compile(r"^(<untrusted [^\n]*>\n)(.*)(\n</untrusted [^\n]*>)$", re.
 _anonymizer = None  # presidio_anonymizer.AnonymizerEngine, built on first use
 CODE_TOKENS = {tokenize.STRING, tokenize.COMMENT} | (
     {tokenize.FSTRING_MIDDLE} if hasattr(tokenize, "FSTRING_MIDDLE") else set())
+OPENING = re.compile(r"""[rRbBuUfF]{0,2}("{3}|'{3}|"|')""")  # a string token's prefix and quote
+
+
+def token_wrapping(token: str) -> tuple[int, int]:
+    """How many characters open ("#", or prefix and quote) and close a string or comment token."""
+    if token.startswith("#"):
+        return len(token) - len(token[1:].lstrip()), 0
+    opening = OPENING.match(token)
+    if not opening:  # an f-string's middle part: already bare text
+        return 0, 0
+    quote = opening[1]
+    return opening.end(), len(quote) if token.endswith(quote) and len(token) >= opening.end() + len(quote) else 0
 
 
 def enabled() -> bool:
@@ -118,7 +131,26 @@ class Redactor:
             pass
         spans = [s for s in self.detect(source)
                  if s[0] >= covered or any(a <= s[0] and s[1] <= b for a, b in allowed)]
-        return self._apply(source, spans)
+        return self._apply(source, merge(spans + self._detect_alone(source, allowed)))
+
+    def _detect_alone(self, source: str, regions: list[tuple[int, int]]) -> list[Span]:
+        """Strings and comments again, each as its own paragraph with no code around it.
+
+        NER judges a name by its neighbours: "Maria Ortega" alone is a PERSON,
+        inside db.find(name="Maria Ortega") it is not. Quotes and "#" are left
+        out and a blank line separates pieces, so each starts with fresh context.
+        One extra detection pass per file."""
+        bodies = [(a + lead, b - trail) for a, b in regions
+                  for lead, trail in [token_wrapping(source[a:b])] if a + lead < b - trail]
+        pieces = [source[a:b] for a, b in bodies]
+        starts = [sum(len(p) + 2 for p in pieces[:n]) for n in range(len(pieces))]  # joined by "\n\n"
+        found = []
+        for start, end, kind, score in self.detect("\n\n".join(pieces)):
+            for (a, b), joined_at in zip(bodies, starts):
+                if joined_at <= start and end <= joined_at + (b - a):
+                    found.append((a + start - joined_at, a + end - joined_at, kind, score))
+                    break
+        return found
 
     def redact(self, text: str, kind: str = "auto") -> str:
         """kind: "python", "text", or "auto" (read_file listings and parseable Python are code)."""

@@ -52,8 +52,11 @@ class Registry:
         with telemetry.span(f"execute_tool {name}", {"gen_ai.tool.name": name,
                                                      "tool.args": args_summary(args)}) as span:
             output = self._run(name, args)
-            telemetry.set_attrs(span, **{"tool.output_chars": len(output),
-                                         "tool.error": output.startswith("ERROR")})
+            failed = output.startswith("ERROR")
+            telemetry.set_attrs(span, **{"tool.output_chars": len(output), "tool.error": failed})
+            if failed:  # the reason, not the output; only with TRACE_CONTENT=on, redacted on export
+                telemetry.mark_failed(span)
+                telemetry.record_content(span, "tool.error_message", output[:200])
             return output
 
     def _run(self, name: str, args: Any) -> str:

@@ -3,6 +3,7 @@
 | Run | Topic | Needs | Shows |
 |-----|-------|-------|-------|
 | `python -m demos.ch6.d01_feedback [seed]` | 58 | API key + Langfuse | One review, then a `false_positive` score posted on its trace; prints the trace URL. |
+| `python -m demos.ch6.d02_trace_tour` | 55-57 | nothing (scripted model) | One review, then its trace as a waterfall, and three questions the report can't answer: where the time went, what failed quietly, who used the tokens. `--real SEED` uses your model; `--otlp http://localhost:4318/v1/traces` also sends it to Jaeger (command in the demo's docstring). |
 | `python scripts/cost_report.py --since today` | 57 | spans from earlier reviews | Cost, wall time, steps and stop reasons per review; retries apart; each specialist's share; the most expensive seed. |
 | `python scripts/cost_report.py --since today --from-langfuse` | 57 | Langfuse | The same report from the spans Langfuse stored. |
 

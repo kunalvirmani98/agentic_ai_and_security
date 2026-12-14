@@ -65,6 +65,19 @@ def test_tool_errors_are_flagged(spans):
     boom, missing = by_name(spans, "execute_tool")
     assert boom.attributes["tool.error"] and missing.attributes["tool.error"]
     assert missing.attributes["tool.args"].endswith("chars)")  # long args are summarised
+    assert "tool.error_message" not in boom.attributes  # TRACE_CONTENT is off
+    assert boom.status.status_code.name == "ERROR"  # shown in red by trace viewers
+
+
+def test_tool_error_message_only_with_trace_content_on(spans, monkeypatch):
+    monkeypatch.setenv("TRACE_CONTENT", "on")
+    registry = Registry()
+    registry.register(Tool("ok", "Works.", {"type": "object", "properties": {}}, lambda: "fine"))
+    registry.run("ok", {})
+    registry.run("missing", {})
+    ok, missing = by_name(spans, "execute_tool")
+    assert "tool.error_message" not in ok.attributes  # outputs are never recorded
+    assert "unknown tool 'missing'" in missing.attributes["tool.error_message"]
 
 
 def test_trace_content_on_records_redacted_content(fake_model, spans, monkeypatch, capsys):

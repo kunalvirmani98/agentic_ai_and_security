@@ -41,6 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTENT_CHARS = 20_000
 _provider: TracerProvider | None = None
 _warned = False
+SERVICE = Resource.create({"service.name": "code-reviewer"})  # how trace viewers name us
 
 
 class RedactingExporter(SpanExporter):
@@ -125,13 +126,13 @@ def use_exporters(exporters: list[SpanExporter] | None = None) -> TracerProvider
     global _provider
     if exporters is None:
         file = JsonLinesExporter(Path(os.environ.get("TRACE_FILE", REPO_ROOT / "work" / "spans.jsonl")))
-        provider = TracerProvider(resource=Resource.create({"service.name": "code-reviewer"}))
+        provider = TracerProvider(resource=SERVICE)
         provider.add_span_processor(SimpleSpanProcessor(RedactingExporter(file)))
         remote = langfuse_exporter()
         if remote:  # batched: a slow network never holds up the review
             provider.add_span_processor(BatchSpanProcessor(RedactingExporter(remote)))
     else:
-        provider = TracerProvider()
+        provider = TracerProvider(resource=SERVICE)
         for exporter in exporters:
             provider.add_span_processor(SimpleSpanProcessor(RedactingExporter(exporter)))
     if _provider is not None:
@@ -170,6 +171,11 @@ def span(name: str, attributes: dict | None = None, parent: Any = None, **attrs)
 
 def set_attrs(s: Any, **attrs) -> None:
     s.set_attributes(clean(attrs))
+
+
+def mark_failed(s: Any) -> None:
+    """Status ERROR: every trace viewer shows the span in red. No description: it could hold content."""
+    s.set_status(trace.Status(trace.StatusCode.ERROR))
 
 
 def current_trace_id() -> str | None:

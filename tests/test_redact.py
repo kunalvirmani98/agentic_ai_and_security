@@ -36,6 +36,17 @@ def test_only_strings_and_comments_change_in_python():
     ast.parse(clean)
 
 
+def test_names_in_strings_are_found_even_when_code_hides_them():
+    # Whole-file NER misses this string: the code around it changes the context.
+    source = 'def lookup(name):\n    return db.find(name="Ada Example")  # Ada Example is the test patient\n'
+    clean = Redactor().redact(source, "python")
+    assert "Ada Example" not in clean
+    same = clean.split('name="')[1].split('"')[0]
+    assert same.startswith("<PERSON_") and f"# {same} is the test patient" in clean  # one placeholder
+    assert clean.startswith("def lookup(name):")
+    ast.parse(clean)
+
+
 def test_placeholders_are_stable_within_a_review_and_differ_across():
     first, second = Redactor(), Redactor()
     a = first.redact("Patient Ben Sample, ben@example.test", "text")

@@ -282,6 +282,7 @@ deterministic.
 | [reviewer/temporal/](reviewer/temporal/) | 56 | trace context carried as data through the workflow; activity spans with attempt numbers |
 | [scripts/cost_report.py](scripts/cost_report.py), [config/pricing.json](config/pricing.json) | 57 | cost, time, steps and stop reasons per review; retries apart; shares per specialist |
 | [demos/ch6/d01_feedback.py](demos/ch6/d01_feedback.py), [scripts/langfuse_api.py](scripts/langfuse_api.py) | 58 | a `false_positive` score on a review's trace |
+| [demos/ch6/d02_trace_tour.py](demos/ch6/d02_trace_tour.py) | 55-57 | offline: one review's trace as a waterfall, answering where the time went, what failed quietly and who used the tokens; `--otlp` also sends it to Jaeger |
 | [reviewer/faults.py](reviewer/faults.py) | 59 | `BREAK=mystery`: one of five hidden faults, found from the traces |
 | [deploy/langfuse/](deploy/langfuse/README.md) | | self-hosted Langfuse (Docker Compose) |
 
