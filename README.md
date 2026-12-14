@@ -221,8 +221,9 @@ full, with changed lines marked, callee signatures and up to 5 call sites,
 built with tree-sitter and capped at 12,000 characters) plus scanner
 signals (Bandit, and Semgrep with the local `semgrep_rules/` if installed),
 kept to the lines the commit touched. Findings need a CWE from
-`reviewer/cwe.py`. SQL, path, OS command, deserialisation and LLM-prompt
-CWEs also need a source, a sink and a `file:function` path. A finding that
+`reviewer/cwe.py` (28 CWEs: the seeds' plus common web weaknesses such as
+XSS, CSRF, open redirect and debug mode, with MITRE's official titles).
+SQL, path, OS command, XSS, deserialisation and LLM-prompt CWEs also need a source, a sink and a `file:function` path. A finding that
 cites a scanner signal must give a path. The rubric, not the model, sets the
 final severity from the facts the model reports (login required?
 special-category data? how hard to exploit?) and records the factors it

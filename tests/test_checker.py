@@ -15,7 +15,9 @@ from reviewer.tools import make_reader
 from tests.helpers import finding_at, report, tool_turn, verdict
 
 COURSE_CWES = {"CWE-89", "CWE-22", "CWE-502", "CWE-798", "CWE-532", "CWE-78", "CWE-306",
-               "CWE-367", "CWE-362", "CWE-639", "CWE-1427"}
+               "CWE-367", "CWE-362", "CWE-639", "CWE-79", "CWE-352", "CWE-601", "CWE-20",
+               "CWE-915", "CWE-434", "CWE-200", "CWE-209", "CWE-287", "CWE-347", "CWE-916",
+               "CWE-778", "CWE-307", "CWE-770", "CWE-1333", "CWE-489", "CWE-942", "CWE-1427"}
 
 
 def test_cwe_table_covers_the_course_and_the_answer_key(target_build):

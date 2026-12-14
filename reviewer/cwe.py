@@ -5,6 +5,11 @@ rubric makes severity a policy: start from the CWE's default, then apply
 named factors the model reports as facts (is the route behind a login? is
 special-category data involved? how hard is it to exploit?). Every factor
 applied is recorded, so a human can see exactly why a finding is "critical".
+
+Names are MITRE's official titles, copied from the CWE List (content version
+4.21, cwe-api.mitre.org, checked 2026-12-14), not typed from memory. Recent
+versions dropped aliases such as "('SQL Injection')" from titles; the common
+alias lives in `short`. Severities and descriptions are our own.
 """
 
 from __future__ import annotations
@@ -24,9 +29,9 @@ class CWE:
 
 
 CWES = {c.id: c for c in [
-    CWE("CWE-89", "Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')",
+    CWE("CWE-89", "Improper Neutralization of Special Elements used in an SQL Command",
         "SqlInjection", "high", "User input reaches an SQL statement without parameters."),
-    CWE("CWE-22", "Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')",
+    CWE("CWE-22", "Improper Limitation of a Pathname to a Restricted Directory",
         "PathTraversal", "high", "A user-supplied path can escape the intended directory."),
     CWE("CWE-502", "Deserialization of Untrusted Data", "UnsafeDeserialization", "critical",
         "Untrusted bytes are deserialised in a way that can run code."),
@@ -34,24 +39,60 @@ CWES = {c.id: c for c in [
         "A password, key or token is written into the source."),
     CWE("CWE-532", "Insertion of Sensitive Information into Log File", "SensitiveDataInLog", "medium",
         "Secrets or personal data are written to logs."),
-    CWE("CWE-78", "Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')",
+    CWE("CWE-78", "Improper Neutralization of Special Elements used in an OS Command",
         "OsCommandInjection", "critical", "User input reaches a shell command."),
-    CWE("CWE-306", "Missing Authentication for Critical Function", "MissingAuthentication", "high",
+    CWE("CWE-306", "Missing Authentication for Critical Functionality", "MissingAuthentication", "high",
         "A function that needs a login can be used without one."),
     CWE("CWE-367", "Time-of-check Time-of-use (TOCTOU) Race Condition", "TimeOfCheckTimeOfUse", "medium",
         "A resource is checked, then used, and can change in between."),
-    CWE("CWE-362", "Concurrent Execution using Shared Resource with Improper Synchronization ('Race Condition')",
+    CWE("CWE-362", "Concurrent Execution using Shared Resource with Improper Synchronization",
         "RaceCondition", "high", "Concurrent requests read and write shared state without a lock or "
         "transaction, so updates are lost or limits are broken."),
     CWE("CWE-639", "Authorization Bypass Through User-Controlled Key", "AuthorizationBypassUserKey", "high",
         "A user can reach another user's records by changing an id the server does not check."),
     CWE("CWE-1427", "Improper Neutralization of Input Used for LLM Prompting", "LlmPromptInjection",
         "medium", "Untrusted input is put into a model prompt where it can act as instructions."),
+    # Common web weaknesses the checker may meet beyond the seeds.
+    CWE("CWE-79", "Improper Neutralization of Input During Web Page Generation", "CrossSiteScripting",
+        "medium", "User input reaches an HTML page without escaping, so it runs as script."),
+    CWE("CWE-352", "Cross-Site Request Forgery", "CrossSiteRequestForgery", "medium",
+        "A state-changing request is accepted without proof it came from the app's own form."),
+    CWE("CWE-601", "URL Redirection to Untrusted Site", "OpenRedirect", "medium",
+        "A user-supplied URL is used as a redirect target without checking where it points."),
+    CWE("CWE-20", "Improper Input Validation", "ImproperInputValidation", "medium",
+        "Input is used without checking it has the expected type, range or format."),
+    CWE("CWE-915", "Improperly Controlled Modification of Dynamically-Determined Object Attributes",
+        "MassAssignment", "medium", "Request fields are copied onto an object or row wholesale, "
+        "so a user can set fields they should not (e.g. a role)."),
+    CWE("CWE-434", "Unrestricted Upload of File with Dangerous Type", "DangerousFileUpload", "high",
+        "Uploaded files are stored or served without checking their type, name or location."),
+    CWE("CWE-200", "Exposure of Sensitive Information to an Unauthorized Actor",
+        "SensitiveInformationExposure", "medium", "A response reveals data the caller should not see."),
+    CWE("CWE-209", "Generation of Error Message Containing Sensitive Information",
+        "SensitiveErrorMessage", "low", "Error responses show stack traces, queries or internal paths."),
+    CWE("CWE-287", "Improper Authentication", "ImproperAuthentication", "high",
+        "The app accepts a claimed identity without proving it properly."),
+    CWE("CWE-347", "Improper Verification of Cryptographic Signature", "SignatureNotVerified", "high",
+        "A signed token or message is trusted without checking its signature correctly."),
+    CWE("CWE-916", "Use of Password Hash With Insufficient Computational Effort", "WeakPasswordHash",
+        "medium", "Passwords are hashed with a fast hash instead of a slow, salted one."),
+    CWE("CWE-778", "Insufficient Logging", "InsufficientLogging", "low",
+        "Security events such as failed logins or access to records are not logged."),
+    CWE("CWE-307", "Improper Restriction of Excessive Authentication Attempts", "NoLoginAttemptLimit",
+        "medium", "Login can be retried without limit, so passwords can be guessed."),
+    CWE("CWE-770", "Allocation of Resources Without Limits or Throttling", "UnlimitedResourceAllocation",
+        "medium", "A request can make the server allocate memory, files or work without a limit."),
+    CWE("CWE-1333", "Inefficient Regular Expression Complexity", "RegexDenialOfService", "medium",
+        "A regular expression can take exponential time on crafted input."),
+    CWE("CWE-489", "Active Debug Code", "ActiveDebugCode", "high",
+        "Debug features are left on; Flask's debug mode exposes a debugger that runs code."),
+    CWE("CWE-942", "Permissive Cross-domain Security Policy with Untrusted Domains", "PermissiveCors",
+        "medium", "CORS or a similar policy lets any site make credentialed requests to the app."),
 ]}
 
 # Data flows from a source to a sink: findings in these classes must name both
 # and the path between them, or they are guesses.
-INJECTION_CLASS = {"CWE-89", "CWE-22", "CWE-78", "CWE-502", "CWE-1427"}
+INJECTION_CLASS = {"CWE-89", "CWE-22", "CWE-78", "CWE-79", "CWE-502", "CWE-1427"}
 
 
 def shift(severity: str, steps: int) -> str:
