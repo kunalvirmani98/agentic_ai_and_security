@@ -45,7 +45,7 @@ class ServerSpec:
 def server_env(spec: ServerSpec) -> dict[str, str]:
     """Build the extra environment for a server: only the variables its spec names that are set."""
     # The SDK already starts servers with a minimal environment (PATH, HOME
-    # and a few more), so ANTHROPIC_API_KEY never reaches one. We add only
+    # and a few more), so no API key (Anthropic or OpenRouter) reaches one. We add only
     # what this server needs; TARGET_REPO is made absolute for its sake.
     env = {key: os.environ[key] for key in spec.env if os.environ.get(key)}
     if "TARGET_REPO" in spec.env:

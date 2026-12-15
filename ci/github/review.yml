@@ -96,6 +96,8 @@ jobs:
         working-directory: reviewer
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}             # empty means anthropic
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           REVIEW_MODEL: ${{ vars.REVIEW_MODEL }}
           PLANNER_MODEL: ${{ vars.PLANNER_MODEL }}
           VERIFIER_MODEL: ${{ vars.VERIFIER_MODEL }}

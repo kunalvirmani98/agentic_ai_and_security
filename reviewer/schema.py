@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from reviewer import redact
 
@@ -44,6 +44,15 @@ class Finding(BaseModel):
     # Chapter 8: required (at least one) on compliance findings; checked by reviewer/kb/cite.py.
     controls: list[ControlRef] | None = Field(default=None, description=(
         "Compliance findings: the controls this breaks, each one returned by search_controls in this review"))
+
+    @field_validator("evidence")
+    @classmethod
+    def evidence_has_code(cls, value: str) -> str:
+        """min_length=1 lets "   " through, and blank evidence "appears" in every file
+        once whitespace is collapsed. So it must hold at least one visible character."""
+        if not value.strip():
+            raise ValueError("must be code copied from the file, not only whitespace")
+        return value
 
 
 class Report(BaseModel):

@@ -42,7 +42,10 @@ def code(text: str) -> str:
 def clean(text: object, cap: int = DEFAULT_CAP) -> str:
     """One model-written field, made inert and capped."""
     # Flatten and cap first.
-    text = " ".join(str(text or "").split())  # one line: no headings, lists or tables injected
+    # NUL is reserved for our own markers below. Dropping it first means model text can
+    # never forge one (a forged "\x009\x00" crashed with IndexError or copied another link).
+    text = str(text or "").replace("\x00", "")
+    text = " ".join(text.split())  # one line: no headings, lists or tables injected
     text = text.replace("`", "'")  # a stray backtick could close one of our code spans early
     if len(text) > cap:
         text = text[:cap - 1] + "…"

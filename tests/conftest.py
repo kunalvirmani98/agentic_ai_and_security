@@ -13,6 +13,16 @@ from reviewer import llm, telemetry
 from scripts import make_target_repo
 
 
+@pytest.fixture(autouse=True)
+def _default_provider(monkeypatch):
+    """Tests always run offline against the default provider, whatever .env says.
+
+    Empty values, not deleted ones: load_dotenv never overwrites a variable that
+    is already set, so demos started as subprocesses cannot pick up .env's key."""
+    monkeypatch.setenv("LLM_PROVIDER", "")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+
+
 @pytest.fixture(scope="session")
 def target_build(tmp_path_factory):
     root = tmp_path_factory.mktemp("build")

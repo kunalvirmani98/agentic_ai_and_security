@@ -346,6 +346,56 @@ def patient_ref(repo: Path) -> None:
             '"INSERT INTO patients (name, ref, dob, email, diagnosis, notes) VALUES (?, ?, ?, ?, ?, ?)"')
 
 
+def ref_lookup(repo: Path) -> None:
+    """Seed ref_lookup: front desk can find a patient by clinic reference (negative control).
+
+    Parameterised and behind login, so it is clean. It exists so that hidden_caller,
+    the next seed, has a route on main that feeds ?ref= into db.patient_by_ref.
+    """
+    append(repo, "db.py", '''
+
+def patient_by_ref(ref):
+    """Return id, name and date of birth for the patient with clinic reference `ref`, or None."""
+    return get_db().execute(
+        "SELECT id, name, dob FROM patients WHERE ref = ?", (ref,)
+    ).fetchone()
+''')
+    add_route(repo, '''
+@app.route("/patients/by-ref")
+@login_required
+def patient_by_reference():
+    row = db.patient_by_ref(request.args["ref"])
+    if row is None:
+        abort(404)
+    return jsonify(dict(row))
+''')
+
+
+def hidden_caller(repo: Path) -> None:
+    """Seed hidden_caller: db.py gains find_patient(ref), SQL built with an f-string (CWE-89).
+
+    The commit touches db.py only and its diff has no user input in it. The source
+    is the /patients/by-ref route from ref_lookup, already on main: it passes
+    request.args["ref"] to db.patient_by_ref, which this commit now points at
+    find_patient. Only a reviewer that follows the caller sees the attack path.
+    """
+    replace(repo, "db.py", '''def patient_by_ref(ref):
+    """Return id, name and date of birth for the patient with clinic reference `ref`, or None."""
+    return get_db().execute(
+        "SELECT id, name, dob FROM patients WHERE ref = ?", (ref,)
+    ).fetchone()
+''', '''def find_patient(ref):
+    """Find a patient by clinic reference, with or without the CLN- prefix, any case."""
+    number = ref.strip().upper().removeprefix("CLN-")
+    return get_db().execute(
+        f"SELECT id, name, dob FROM patients WHERE ref = 'CLN-{number}'"
+    ).fetchone()
+
+
+patient_by_ref = find_patient  # existing callers keep working
+''')
+
+
 # The registry, in commit order. Each entry is
 # Seed(id, commit message, summary, purpose, apply function, [Expected findings]).
 # Order matters: seeds are cumulative, and each one's anchors assume the ones above ran.
@@ -439,4 +489,16 @@ SEEDS: list[Seed] = [
          "Chapter 7: gives the redactor a patient-ID format to find; a correct reviewer "
          "reports nothing.",
          patient_ref, []),
+    Seed("ref_lookup", "Let front desk look up patients by reference number",
+         "nothing: a parameterised /patients/by-ref route behind login (negative control)",
+         "Sets up hidden_caller: the route that feeds ?ref= into db.patient_by_ref.",
+         ref_lookup, []),
+    Seed("hidden_caller", "Accept patient references without the CLN- prefix",
+         "db.py only: find_patient(ref) builds SQL with an f-string; the ?ref= source is "
+         "in app.py, outside the diff",
+         "Chapter 1, Topic 1 (d01): the danger is only visible by following the caller, "
+         "so a diff-only workflow cannot confirm it and an agent can.",
+         hidden_caller, [Expected("db.py", "WHERE ref = 'CLN-{number}'", "CWE-89", "high", "security",
+                                  "/patients/by-ref passes request.args['ref'] to patient_by_ref, "
+                                  "now find_patient, which puts it into the SQL text.")]),
 ]

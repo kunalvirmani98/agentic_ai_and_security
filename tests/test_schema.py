@@ -37,6 +37,12 @@ def test_invented_evidence():
     assert (ok, message) == (False, "findings[2].evidence does not appear in app.py")
 
 
+def test_whitespace_only_evidence_is_rejected():
+    # Collapsed to "", blank evidence would match every file; the shape check stops it.
+    ok, message = validate(report(finding(evidence="   \n\t ")))
+    assert not ok and message.startswith("findings[0].evidence:")
+
+
 def test_line_past_end_of_file():
     ok, message = validate(report(finding(line=99)))
     assert not ok and message == "findings[0].line: 99 is past the end of app.py (4 lines)"

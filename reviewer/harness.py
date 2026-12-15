@@ -208,15 +208,23 @@ def label(name: str, args: Any) -> str:
 
 # Topic 6: context management. Old tool output is the bulk of the context
 # and rarely needed again, so keep the latest few and leave a pointer to the rest.
-def trim_context(messages: list[dict], labels: dict[str, str], keep: int = 4) -> None:
+# The diff IS the task, so routine trimming never elides it: a model that loses it just
+# asks for it again, and the third identical get_diff trips the loop detector.
+PINNED = ("get_diff(",)
+
+
+def trim_context(messages: list[dict], labels: dict[str, str], keep: int = 4,
+                 pinned: tuple[str, ...] = PINNED) -> None:
     """Replace all but the last `keep` tool results with a short "[elided: ...]" note.
 
+    Results whose call label starts with one of `pinned` are never elided.
     Changes `messages` in place. `labels` maps each tool_use_id to its call label."""
     # Collect every tool_result block, oldest first. This nested comprehension reads like
     # two for loops: for each user message with a block list, for each block in it.
     results = [block for msg in messages if msg["role"] == "user" and isinstance(msg["content"], list)
                for block in msg["content"]
-               if isinstance(block, dict) and block.get("type") == "tool_result"]
+               if isinstance(block, dict) and block.get("type") == "tool_result"
+               and not labels.get(block["tool_use_id"], "").startswith(pinned)]
     # Everything except the newest `keep` blocks. Editing a block here edits the message,
     # because the list holds the very same dicts. The tool_use_id link stays intact.
     for block in results[:max(len(results) - keep, 0)]:
@@ -240,7 +248,7 @@ def fits_context(client: Any, request: dict, labels: dict[str, str], limit: int)
     """Topic 24: measure before sending; if too big, trim hard and measure again."""
     if count_input_tokens(client, request) <= limit:
         return True
-    trim_context(request["messages"], labels, keep=1)
+    trim_context(request["messages"], labels, keep=1, pinned=())  # over the limit: nothing is pinned
     return count_input_tokens(client, request) <= limit
 
 

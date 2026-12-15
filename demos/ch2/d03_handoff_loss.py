@@ -28,13 +28,13 @@ CANNED_SUMMARY = ("Heads up: the patient lookup now writes patients' names and d
 
 
 def main() -> None:
-    offline = not os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    offline = not llm.has_api_key()
     if offline:
         for var in ("REVIEW_MODEL", "VERIFIER_MODEL"):
             os.environ[var] = os.environ.get(var) or "fake-model (offline)"
         llm.set_client(FakeClient([CANNED_SUMMARY, verdict("confirmed", 0.92),
                                    verdict("uncertain", 0.3, "No file or line: cannot find the code.")]))
-        print("(offline: no ANTHROPIC_API_KEY, so the model replies below are SCRIPTED)")
+        print(f"(offline: no {llm.api_key_var()}, so the model replies below are SCRIPTED)")
     repo, key = target_and_key()
     entry = next(e for e in key if e["id"] == "pii_log")
     item = entry["expected"][0]

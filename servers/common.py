@@ -2,7 +2,7 @@
 
 Each server is a separate program the agent talks to over stdio, so these
 helpers deliberately do NOT import the `reviewer` package: importing it
-would run load_dotenv() and pull ANTHROPIC_API_KEY into a process that has
+would run load_dotenv() and pull the model API key into a process that has
 no business seeing it. A server knows only the environment it is given.
 
 stdout carries the MCP protocol. Anything a server prints there corrupts

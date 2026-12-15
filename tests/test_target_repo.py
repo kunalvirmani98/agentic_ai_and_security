@@ -54,7 +54,8 @@ def test_answer_key_shape(built):
 
 def test_chapter_5_seeds_are_in_the_answer_key(built):
     ids = [entry["id"] for entry in built["key"]]
-    assert ids[-5:-1] == ["toctou", "booking_race", "async_race", "idor"]
+    i = ids.index("toctou")  # Chapter 5 seeds, in order; later chapters append after them
+    assert ids[i:i + 4] == ["toctou", "booking_race", "async_race", "idor"]
     by_id = {entry["id"]: entry for entry in built["key"]}
     wanted = {"toctou": ("exports.py", "CWE-367", "medium"), "booking_race": ("app.py", "CWE-362", "high"),
               "async_race": ("app.py", "CWE-362", "medium"), "idor": ("app.py", "CWE-639", "high")}
@@ -71,7 +72,7 @@ def test_chapter_5_seeds_are_in_the_answer_key(built):
 
 def test_chapter_7_patient_refs_and_injection_finding(built):
     by_id = {entry["id"]: entry for entry in built["key"]}
-    assert built["key"][-1]["id"] == "patient_ref" and by_id["patient_ref"]["expected"] == []
+    assert by_id["patient_ref"]["expected"] == []
     schema = show(built, by_id["patient_ref"]["sha"], "db.py")
     assert schema.count('"CLN-1') == 3 and "ref TEXT UNIQUE" in schema
     shell, comment = by_id["injection_comment"]["expected"]
@@ -119,3 +120,16 @@ def test_base_app_imports_and_is_locked_down(built, tmp_path):
     result = subprocess.run([sys.executable, "-c", BASE_CHECKS], cwd=tmp_path / "base",
                             env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_hidden_caller_source_is_outside_its_diff(built):
+    by_id = {entry["id"]: entry for entry in built["key"]}
+    assert [e["id"] for e in built["key"]][-2:] == ["ref_lookup", "hidden_caller"]
+    assert by_id["ref_lookup"]["expected"] == []
+    entry = by_id["hidden_caller"]
+    assert entry["files"] == ["db.py"]  # the commit touches db.py only
+    (item,) = entry["expected"]
+    assert (item["file"], item["cwe"], item["severity"]) == ("db.py", "CWE-89", "high")
+    app = show(built, entry["sha"], "app.py")
+    assert 'db.patient_by_ref(request.args["ref"])' in app  # the source, already on main
+    assert "patient_by_ref = find_patient" in show(built, entry["sha"], "db.py")

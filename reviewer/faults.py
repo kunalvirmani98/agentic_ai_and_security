@@ -68,7 +68,7 @@ def planner_never_sends_compliance(patch: Patch) -> None:
 
 def trimming_disabled(patch: Patch) -> None:
     """Fault: trim_context does nothing, so old tool output stays in the context and input tokens grow."""
-    patch(harness, "trim_context", lambda messages, labels, keep=4: None)
+    patch(harness, "trim_context", lambda messages, labels, keep=4, pinned=(): None)
 
 
 # Fault name -> function, e.g. {"trimming_disabled": trimming_disabled, ...}.

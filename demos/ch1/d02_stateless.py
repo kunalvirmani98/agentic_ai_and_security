@@ -26,6 +26,13 @@ def ask(messages: list[dict]):
     return response, text
 
 
+def shown(text: str, limit: int | None = 60) -> str:
+    """A reply in quotes, so an empty or blank reply is visible; cut to `limit` characters."""
+    if not text:
+        return "(empty reply)"
+    return f'"{text if limit is None else text[:limit]}"'
+
+
 def main() -> None:
     llm.require_api_key()
     messages: list[dict] = []
@@ -35,7 +42,7 @@ def main() -> None:
         response, text = ask(messages)
         # The harness, not the model, keeps the conversation: append and re-send.
         messages.append({"role": "assistant", "content": response.content})
-        rows.append([n, len(messages) - 1, response.usage.input_tokens, text[:60]])
+        rows.append([n, len(messages) - 1, response.usage.input_tokens, shown(text)])
 
     banner("Topic 2: with history re-sent by the harness")
     table(["turn", "messages sent", "input tokens", "reply"], rows)
@@ -43,7 +50,8 @@ def main() -> None:
     response, text = ask([{"role": "user", "content": TURNS[2]}])
     banner("Topic 2: turn 3 again, WITHOUT the history")
     table(["turn", "messages sent", "input tokens", "reply"],
-          [["3 (alone)", 1, response.usage.input_tokens, text[:60]]])
+          [["3 (alone)", 1, response.usage.input_tokens, shown(text)]])
+    print(f"\n  Full reply: {shown(text, limit=None)}")
     print("\n  Same model, same question. The only difference is what the harness sent.")
 
 

@@ -7,13 +7,18 @@ creation and model selection in one place means:
 - Chapter 3 can turn off SDK retries (max_retries=0) so Temporal owns them;
 - no model name is ever hard-coded; each role reads it from the environment;
 - Chapter 6: every model call gets a trace span (call_model) in one place;
-- Chapter 7: every request is redacted here, the last stop before the network.
+- Chapter 7: every request is redacted here, the last stop before the network;
+- one switch (LLM_PROVIDER) picks who answers: Anthropic, or OpenRouter, which
+  serves other vendors' models (for example a cheap Chinese model) behind the
+  same Anthropic Messages API. So the rest of the course never changes.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+from types import SimpleNamespace
 from typing import Any
 
 from dotenv import load_dotenv
@@ -31,6 +36,15 @@ ROLE_ENV_VARS = {
     "planner": "PLANNER_MODEL",
     "verifier": "VERIFIER_MODEL",
 }
+
+# LLM_PROVIDER -> the environment variable holding that provider's key.
+PROVIDERS = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
+}
+# OpenRouter's Anthropic-compatible endpoint. The SDK appends /v1/messages itself,
+# so this must NOT end in /v1.
+OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 
 # Test hook: when set, get_client() returns this instead of a real client.
 _override_client: Any | None = None
@@ -62,8 +76,26 @@ def reset_client() -> None:
     _override_client = None
 
 
+def provider() -> str:
+    """Which service answers: LLM_PROVIDER, "anthropic" (the default) or "openrouter"."""
+    name = os.environ.get("LLM_PROVIDER", "").strip().lower() or "anthropic"
+    if name not in PROVIDERS:
+        raise ValueError(f"LLM_PROVIDER={name!r}; expected one of: {', '.join(PROVIDERS)}")
+    return name
+
+
+def api_key_var() -> str:
+    """The name of the environment variable holding the current provider's key."""
+    return PROVIDERS[provider()]
+
+
+def has_api_key() -> bool:
+    """True if the current provider's key is set (offline demos check this)."""
+    return bool(os.environ.get(api_key_var(), "").strip())
+
+
 def get_client(max_retries: int | None = None) -> Any:
-    """Return an Anthropic client, or the test override if one is set.
+    """Return an Anthropic SDK client for the current provider, or the test override.
 
     max_retries=None keeps the SDK's own default. Chapter 3 passes 0 because
     retrying in two layers (SDK and Temporal) multiplies attempts and hides
@@ -79,12 +111,18 @@ def get_client(max_retries: int | None = None) -> Any:
 
     # An explicit argument wins; otherwise fall back to the module-wide default.
     # Still None means "let the SDK decide", so we do not pass the argument at all.
-    # anthropic.Anthropic() reads ANTHROPIC_API_KEY from the environment itself.
     if max_retries is None:
         max_retries = _default_max_retries
-    if max_retries is None:
-        return anthropic.Anthropic()
-    return anthropic.Anthropic(max_retries=max_retries)
+    options = {} if max_retries is None else {"max_retries": max_retries}
+
+    if provider() == "openrouter":
+        # Same SDK, different address. OpenRouter wants its key as a bearer token
+        # (auth_token=). Passing a credential explicitly also stops the SDK from
+        # reading ANTHROPIC_API_KEY, so an Anthropic key is never sent to OpenRouter.
+        return anthropic.Anthropic(base_url=OPENROUTER_BASE_URL,
+                                   auth_token=os.environ.get("OPENROUTER_API_KEY", "").strip(), **options)
+    # anthropic.Anthropic() reads ANTHROPIC_API_KEY from the environment itself.
+    return anthropic.Anthropic(**options)
 
 
 def model(role: str) -> str:
@@ -149,7 +187,14 @@ def count_tokens(client: Any, **request: Any) -> Any:
     """Ask the API how many input tokens `request` would use; the result has .input_tokens.
 
     The request is redacted first, so counting sends nothing the real call would not."""
-    return client.messages.count_tokens(**redact_request(request))
+    request = redact_request(request)
+    if provider() == "openrouter":
+        # OpenRouter has no token-counting endpoint, and every vendor's tokenizer
+        # differs. So we estimate from the request's size: code averages roughly
+        # 3-4 characters per token, and dividing by 3 errs high, so the harness
+        # trims a little early rather than sending a prompt that overflows.
+        return SimpleNamespace(input_tokens=len(json.dumps(request, default=str)) // 3)
+    return client.messages.count_tokens(**request)
 
 
 def call_model(client: Any, **request: Any) -> Any:
@@ -160,7 +205,7 @@ def call_model(client: Any, **request: Any) -> Any:
     # Chapter 6: the span is named and tagged with OpenTelemetry's GenAI conventions,
     # so trace viewers such as Langfuse recognise it as a model call.
     with telemetry.span(f"chat {model_name}", {"gen_ai.operation.name": "chat",
-                                                "gen_ai.provider.name": "anthropic"}) as span:
+                                                "gen_ai.provider.name": provider()}) as span:
         # record_content stores prompt and answer only when TRACE_CONTENT=on.
         telemetry.record_content(span, "gen_ai.prompt", request.get("messages"))
         response = client.messages.create(**request)
@@ -170,14 +215,15 @@ def call_model(client: Any, **request: Any) -> Any:
 
 
 def require_api_key() -> None:
-    """Exit with a clear message if ANTHROPIC_API_KEY is missing.
+    """Exit with a clear message if the current provider's key is missing
+    (ANTHROPIC_API_KEY, or OPENROUTER_API_KEY when LLM_PROVIDER=openrouter).
 
     Demos that call a real model call this first, so a missing key fails
     before any work starts instead of deep inside an SDK stack trace.
     """
-    if not os.environ.get("ANTHROPIC_API_KEY", "").strip():
+    if not has_api_key():
         sys.exit(
-            "This demo calls a real model and needs ANTHROPIC_API_KEY.\n"
+            f"This demo calls a real model and needs {api_key_var()} (LLM_PROVIDER={provider()}).\n"
             "Copy .env.example to .env and fill in your key, then try again."
         )
 

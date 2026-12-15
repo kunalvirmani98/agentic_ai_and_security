@@ -4,6 +4,7 @@
 #
 # Repository settings (see the steps publish_target.py prints):
 #   ANTHROPIC_API_KEY       secured repository variable
+#   (or LLM_PROVIDER=openrouter and OPENROUTER_API_KEY, secured, instead)
 #   REVIEW_MODEL, PLANNER_MODEL, VERIFIER_MODEL   repository variables
 #   BITBUCKET_ACCESS_TOKEN  secured; a repository access token with
 #                           pull request write scope, for the PR comment only.

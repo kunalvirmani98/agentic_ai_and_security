@@ -47,6 +47,21 @@
         "special_category"
       ]
     },
+    "/patients/by-ref": {
+      "methods": [
+        "GET"
+      ],
+      "auth": "login_required",
+      "roles": [
+        "admin",
+        "clinician"
+      ],
+      "rate_limit": "60/minute per user",
+      "returns": "Patient id, name and date of birth for the clinic reference in ?ref=.",
+      "data_classes": [
+        "personal"
+      ]
+    },
     "/search": {
       "methods": [
         "GET"

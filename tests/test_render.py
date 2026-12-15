@@ -28,6 +28,13 @@ def test_backticks_cannot_break_out_of_code():
     assert out.count("`") == 2
 
 
+def test_nul_markers_in_model_text_cannot_be_forged():
+    # Our link markers are "\x00N\x00"; a forged one used to crash or duplicate a link.
+    assert clean("boom \x009\x00", 200) == "boom 9"
+    out = clean("[a](https://evil.example/x) and \x000\x00", 200)
+    assert out.count("evil.example") == 1
+
+
 def test_render_report():
     finding = {"file": "app.py", "line": 3, "severity": "high", "cwe": "CWE-1427", "status": "needs_human",
                "title": "<b>bold</b> claim", "evidence": 'KEY = "<SECRET_ab12cd>"', "recommendation": HOSTILE,

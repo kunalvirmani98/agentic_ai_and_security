@@ -117,14 +117,16 @@ NEXT_STEPS = """
 Next, by hand:
 GitHub ({github}):
   1. Settings > Secrets and variables > Actions: secret ANTHROPIC_API_KEY; variables REVIEW_MODEL,
-     PLANNER_MODEL, VERIFIER_MODEL.
+     PLANNER_MODEL, VERIFIER_MODEL. (OpenRouter instead: variable LLM_PROVIDER=openrouter and
+     secret OPENROUTER_API_KEY.)
   2. Settings > Branches: protect main, require the status check "agentic-review" (and the
      "review" job) to pass before merging; require a pull request.
   3. Edit config/gate.yaml in the course repo (overrides.allowed_users) to name who may accept risk.
   4. Open pull requests from seed/pickle (expect a FAIL) and seed/safe_refactor (expect a PASS).
 Bitbucket ({bitbucket}):
   1. Repository settings > Pipelines: enable Pipelines; repository variables ANTHROPIC_API_KEY
-     (secured), REVIEW_MODEL, PLANNER_MODEL, VERIFIER_MODEL; optional BITBUCKET_ACCESS_TOKEN
+     (secured; or LLM_PROVIDER=openrouter and OPENROUTER_API_KEY), REVIEW_MODEL, PLANNER_MODEL,
+     VERIFIER_MODEL; optional BITBUCKET_ACCESS_TOKEN
      (secured, a repository access token with pull request write) for the PR comment.
   2. Repository settings > Branch restrictions: on main, require passing builds and a pull request.
   3. Open pull requests from seed/pickle and seed/safe_refactor.

@@ -19,7 +19,8 @@ cd deploy/pgvector && [ -f .env ] || printf 'PGVECTOR_PASSWORD=%s\n' "$(openssl 
 
 Create `deploy/langfuse/.env` as in [deploy/langfuse/README.md](../deploy/langfuse/README.md)
 even if you will not start Langfuse: compose reads every included file. The
-repo's `.env` must hold `ANTHROPIC_API_KEY` and the three `*_MODEL` names.
+repo's `.env` must hold the three `*_MODEL` names and `ANTHROPIC_API_KEY`, or
+`LLM_PROVIDER=openrouter` and `OPENROUTER_API_KEY`.
 
 Start the stack (the first build downloads about 1.5 GB of wheels and models):
 

@@ -84,6 +84,20 @@ def test_trim_context_keeps_last_four_and_labels_older_ones():
     assert contents[2:] == ["body 2", "body 3", "body 4", "body 5"]
 
 
+def test_trim_context_never_elides_the_diff():
+    messages, labels = [{"role": "user", "content": "task"}], {"d": "get_diff({})"}
+    messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": "d", "content": "DIFF"}]})
+    for i in range(6):
+        labels[f"t{i}"] = f'read_file({{"path": "f{i}.py"}})'
+        messages.append({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": f"t{i}", "content": f"body {i}"}]})
+    trim_context(messages, labels)
+    assert messages[1]["content"][0]["content"] == "DIFF"
+    assert messages[2]["content"][0]["content"].startswith("[elided:")
+    trim_context(messages, labels, keep=1, pinned=())  # the hard trim may drop it
+    assert messages[1]["content"][0]["content"].startswith("[elided:")
+
+
 # The loop (Topics 3 and 4)
 def test_happy_path_submits(fake_model):
     client = fake_model([call("echo", {"text": "hi"}), submit(GOOD)])
