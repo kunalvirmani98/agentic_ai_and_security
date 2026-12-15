@@ -8,9 +8,10 @@ creation and model selection in one place means:
 - no model name is ever hard-coded; each role reads it from the environment;
 - Chapter 6: every model call gets a trace span (call_model) in one place;
 - Chapter 7: every request is redacted here, the last stop before the network;
-- one switch (LLM_PROVIDER) picks who answers: Anthropic, or OpenRouter, which
-  serves other vendors' models (for example a cheap Chinese model) behind the
-  same Anthropic Messages API. So the rest of the course never changes.
+- one switch (LLM_PROVIDER) picks who answers: Anthropic, or OpenRouter.
+  OpenRouter is an HTTP client in reviewer/openrouter.py: it parses the
+  Messages JSON, raises a timeout error, and retries with exponential backoff.
+  The rest of the course still sees the same message objects.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from reviewer import redact, telemetry
+from reviewer.openrouter import DEFAULT_MAX_RETRIES, OPENROUTER_BASE_URL, OpenRouterClient
 
 # Load .env once, at import. Real environment variables win over .env values,
 # so CI or a shell export can always override the file.
@@ -42,9 +44,8 @@ PROVIDERS = {
     "anthropic": "ANTHROPIC_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
 }
-# OpenRouter's Anthropic-compatible endpoint. The SDK appends /v1/messages itself,
-# so this must NOT end in /v1.
-OPENROUTER_BASE_URL = "https://openrouter.ai/api"
+# OPENROUTER_BASE_URL is defined in reviewer/openrouter.py and re-exported above.
+# The client appends /v1/messages itself, so the constant must NOT end in /v1.
 
 # Test hook: when set, get_client() returns this instead of a real client.
 _override_client: Any | None = None
@@ -95,32 +96,33 @@ def has_api_key() -> bool:
 
 
 def get_client(max_retries: int | None = None) -> Any:
-    """Return an Anthropic SDK client for the current provider, or the test override.
+    """Return the current provider's client, or the test override.
 
-    max_retries=None keeps the SDK's own default. Chapter 3 passes 0 because
-    retrying in two layers (SDK and Temporal) multiplies attempts and hides
-    failures from the workflow history.
+    max_retries=None keeps the default (the SDK's, or DEFAULT_MAX_RETRIES for
+    OpenRouter). Chapter 3 passes 0 because retrying in two layers (here and
+    Temporal) multiplies attempts and hides failures from the workflow history.
     """
     # Tests installed a fake: hand it back and never touch the network.
     if _override_client is not None:
         return _override_client
 
-    # Imported here, not at module top, so tests never need the real SDK
-    # to construct anything.
-    import anthropic
-
     # An explicit argument wins; otherwise fall back to the module-wide default.
-    # Still None means "let the SDK decide", so we do not pass the argument at all.
+    # Still None means "use the provider default".
     if max_retries is None:
         max_retries = _default_max_retries
-    options = {} if max_retries is None else {"max_retries": max_retries}
 
     if provider() == "openrouter":
-        # Same SDK, different address. OpenRouter wants its key as a bearer token
-        # (auth_token=). Passing a credential explicitly also stops the SDK from
-        # reading ANTHROPIC_API_KEY, so an Anthropic key is never sent to OpenRouter.
-        return anthropic.Anthropic(base_url=OPENROUTER_BASE_URL,
-                                   auth_token=os.environ.get("OPENROUTER_API_KEY", "").strip(), **options)
+        # Our HTTP client, not the Anthropic SDK. The key is OpenRouter's bearer
+        # token; ANTHROPIC_API_KEY is never read on this path, so it is never sent.
+        retries = DEFAULT_MAX_RETRIES if max_retries is None else max_retries
+        return OpenRouterClient(api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
+                                base_url=OPENROUTER_BASE_URL, max_retries=retries)
+
+    # Imported here, not at module top, so the OpenRouter path never needs the SDK.
+    import anthropic
+
+    # Still None means "let the SDK decide", so we do not pass the argument at all.
+    options = {} if max_retries is None else {"max_retries": max_retries}
     # anthropic.Anthropic() reads ANTHROPIC_API_KEY from the environment itself.
     return anthropic.Anthropic(**options)
 
