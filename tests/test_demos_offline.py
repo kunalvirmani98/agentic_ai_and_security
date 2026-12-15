@@ -24,8 +24,9 @@ NEEDS_KEY = ["ch1.d01_workflow_vs_agent", "ch1.d02_stateless", "ch1.d03_tool_des
 def run_demo(name, tmp_path, **env):
     # TARGET_REPO points at a missing dir so d06 builds a throwaway repo
     # instead of using (or depending on) the trainer's work/target.
+    # --quiet: only the tables print, so the assertions check data, not narration.
     full_env = {**os.environ, "ANTHROPIC_API_KEY": "", "TARGET_REPO": str(tmp_path / "none"), **env}
-    return subprocess.run([sys.executable, "-m", f"demos.{name}"], cwd=REPO_ROOT,
+    return subprocess.run([sys.executable, "-m", f"demos.{name}", "--quiet"], cwd=REPO_ROOT,
                           env=full_env, capture_output=True, text=True, timeout=120)
 
 
@@ -68,6 +69,7 @@ def pickle_report(entry, target):
 def test_model_demo_code_paths_with_a_fake(name, target_build, fake_model, monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-not-real")
     monkeypatch.setenv("TARGET_REPO", str(target_build["target"]))
+    monkeypatch.setattr(sys, "argv", [name, "--quiet"])  # tables only, as in run_demo
     module = importlib.import_module(f"demos.{name}")
     if hasattr(module, "load_key"):
         monkeypatch.setattr(module, "load_key", lambda: target_build["key"])

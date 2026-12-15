@@ -3,7 +3,7 @@
 Offline, but needs the pgvector container and DATABASE_URL
 (deploy/pgvector/README.md). Uses its own span file and subject registry
 under work/, never your real ones, and does not touch Langfuse.
-Run: python -m demos.ch8.d03_erasure
+Run: python -m demos.ch8.d03_erasure [--quiet]
 
 Writes two traces (one tagged with the subject, one not) and finding_memory
 rows for the subject and for someone else, then runs
@@ -17,6 +17,7 @@ import json
 import os
 import sys
 
+from demos import narrate
 from demos.ch1.common import banner
 from reviewer.tools import REPO_ROOT
 
@@ -39,13 +40,17 @@ def count_spans(tag: str) -> int:
     return sum(json.loads(line)["trace_id"] in traces for line in SPANS.read_text().splitlines())
 
 
-def state() -> None:
-    for tag in (TAG, OTHER):
-        print(f"  {tag}: {count_spans(tag)} span(s) in {SPANS.name}, "
-              f"{memory.count(tag)} finding_memory row(s)")
+def state() -> dict[str, tuple[int, int]]:
+    """Print and return, per subject, (spans in the trace file, finding_memory rows)."""
+    counts = {tag: (count_spans(tag), memory.count(tag)) for tag in (TAG, OTHER)}
+    for tag, (spans, rows) in counts.items():
+        print(f"  {tag}: {spans} span(s) in {SPANS.name}, {rows} finding_memory row(s)")
+    return counts
 
 
 def main() -> int:
+    narrate.start("One person's data can be erased from every store that holds it, "
+                  "and nobody else's is touched.", "Chapter 8, Topic 75")
     if not db.available():
         print("Needs the pgvector container and DATABASE_URL: see deploy/pgvector/README.md.", file=sys.stderr)
         return 1
@@ -55,6 +60,9 @@ def main() -> int:
         memory.erase(tag)
     telemetry.use_exporters()
 
+    narrate.step(1, f"Store data about two subjects, {TAG} and {OTHER}",
+                 "A review can leave personal data in traces and in finding memory. Each "
+                 "write is tagged with its subject, so we can find it again later.")
     for tag in (TAG, OTHER):  # one review-shaped trace per subject
         with telemetry.span("review", {"review.commit": "abc1234", **subjects.attributes(tag)}):
             subjects.record(tag, "trace", telemetry.current_trace_id())
@@ -66,18 +74,36 @@ def main() -> int:
                           "Patient CLN-104233's e-mail sent to the analytics endpoint"])
     memory.remember(OTHER, ["Session token logged on login failure"])
     banner("1. Before erasure")
-    state()
+    before = state()
+    narrate.result(f"{TAG} has {before[TAG][0]} span(s) and {before[TAG][1]} row(s); "
+                   f"{OTHER} has {before[OTHER][0]} span(s) and {before[OTHER][1]} row(s).")
 
+    narrate.step(2, f"Erase {TAG} with scripts/erase_subject.py",
+                 "This is what runs when a person asks to be forgotten. It deletes the "
+                 "tagged data, then checks each store again rather than trusting the delete.")
     banner(f"2. python -m scripts.erase_subject --tag {TAG}")
     code = erase_subject.main(["--tag", TAG])
+    narrate.result(f"erase_subject exited with code {code} "
+                   f"({'every store clean' if code == 0 else 'something remains'}).")
 
+    narrate.step(3, "Count both subjects again",
+                 "Erasure must be complete for one subject and must not touch anyone else.")
     banner("3. After erasure")
-    state()
-    gone = count_spans(TAG) == 0 and memory.count(TAG) == 0
-    kept = count_spans(OTHER) > 0 and memory.count(OTHER) > 0
+    after = state()
+    gone = after[TAG] == (0, 0)
+    kept = after[OTHER] == before[OTHER] and all(after[OTHER])
     print(f"\n  {TAG} erased: {'yes' if gone else 'NO'};  {OTHER} untouched: {'yes' if kept else 'NO'};"
           f"  erase_subject exit code {code}")
+    narrate.result(f"{TAG} now has {after[TAG][0]} span(s) and {after[TAG][1]} row(s); {OTHER} "
+                   f"still has {after[OTHER][0]} span(s) and {after[OTHER][1]} row(s).")
+    narrate.expect(gone and kept and code == 0, f"{TAG} gone and {OTHER} unchanged",
+                   f"{TAG} {after[TAG]}, {OTHER} {after[OTHER]}, exit code {code}",
+                   "a store was written without its subject tag, so erasure could not find it")
     memory.erase(OTHER)  # leave the demo table empty
+
+    narrate.shows("An agent that keeps traces and memory keeps personal data. Tag every write "
+                  "with its subject when you make it; then erasure is a lookup, and you can "
+                  "prove it worked by counting again.")
     return 0 if gone and kept and code == 0 else 1
 
 

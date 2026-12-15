@@ -32,7 +32,7 @@ def test_d02_trace_tour_answers_from_the_trace(tmp_path):
     assert result.returncode == 0, result.stderr
     out = result.stdout
     assert "status complete" in out and "18 spans" in out
-    assert out.count("✗ tool.error") == 2 and "Path escapes the repository" in out
+    assert out.count("x tool.error") == 2 and "Path escapes the repository" in out
     assert "NoDatabase: DATABASE_URL is not set" in out and "'compliance', which still reported 'submitted'" in out
-    assert "26,605 tokens" in out and "4,200 → 4,500 → 7,900 → 9,400" in out
+    assert "26,605 tokens" in out and "4,200 -> 4,500 -> 7,900 -> 9,400" in out
     assert not (tmp_path / "spans.jsonl").exists()  # the demo keeps its spans in memory

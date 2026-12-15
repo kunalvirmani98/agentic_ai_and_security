@@ -28,6 +28,15 @@ def table(headers: list[str], rows: list[list[Any]]) -> None:
             print("  " + "-+-".join("-" * w for w in widths))
 
 
+def clip(text: Any, width: int) -> str:
+    """Cut text to `width` characters, marking the cut with '...'.
+
+    Demo output goes on a projector, so a long table cell must not push a line past
+    90 characters."""
+    text = str(text)
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
 def actions(run: Run) -> list[tuple[str, dict]]:
     """Every tool call the model made, as (name, args), parsed from step labels."""
     out = []
@@ -82,5 +91,5 @@ def target_and_key() -> tuple[Path, list[dict]]:
     if has_repo(repo) and KEY_PATH.exists():
         return repo, load_key()
     tmp = Path(tempfile.mkdtemp())
-    print(f"(TARGET_REPO not built; building a throwaway copy in {tmp / 'target'})")
+    print("(TARGET_REPO not built: building a throwaway copy in a temp folder)")
     return tmp / "target", make_target_repo.build(tmp / "target", tmp / "seeds.json")["seeds"]

@@ -1,6 +1,6 @@
 """Chapter 5, Topic 45: what a diff hunk hides, and what the context pack adds. Offline.
 
-Run: python -m demos.ch5.d01_ast_context
+Run: python -m demos.ch5.d01_ast_context        (add --quiet for the output only)
 
 Left: the raw diff hunk for the sqli seed (git's usual 3 lines of context),
 which is all a diff-only reviewer sees. Right: the context pack that
@@ -18,22 +18,34 @@ Watch for:
 """
 
 import re
+import textwrap
 
+from demos import narrate
 from demos.ch1.common import banner, target_and_key
-from reviewer.context import build_pack, callees, enclosing_function, find_callers, short_name, signature
+from reviewer.context import (PACK_LIMIT, build_pack, callees, enclosing_function, find_callers,
+                              short_name, signature)
 from reviewer.tools import git
 
-WIDTH = 62
+WIDTH = 41  # two columns plus " | " and the indent stay under 90 characters on a projector
+
+
+def column(text: str) -> list[str]:
+    """Wrap each line to the column width; continuation lines are indented, so nothing
+    is cut off and a reader can still tell where a source line really ends."""
+    lines = []
+    for line in text.splitlines():
+        lines += textwrap.wrap(line, WIDTH, subsequent_indent="      ",
+                               drop_whitespace=False) or [""]
+    return lines
 
 
 def side_by_side(left: str, right: str) -> None:
-    a, b = left.splitlines(), right.splitlines()
+    a, b = column(left), column(right)
     print(f"  {'RAW DIFF HUNK':<{WIDTH}} | CONTEXT PACK\n  {'-' * WIDTH}-+-{'-' * WIDTH}")
     for i in range(max(len(a), len(b))):
         x = a[i] if i < len(a) else ""
         y = b[i] if i < len(b) else ""
-        x = x if len(x) <= WIDTH else x[:WIDTH - 1] + "~"
-        print(f"  {x:<{WIDTH}} | {y if len(y) <= WIDTH else y[:WIDTH - 1] + '~'}")
+        print(f"  {x:<{WIDTH}} | {y}".rstrip())
 
 
 def unknowns(hunk: str, source: str, line: int, sha: str, repo) -> list[str]:
@@ -59,21 +71,54 @@ def unknowns(hunk: str, source: str, line: int, sha: str, repo) -> list[str]:
 
 
 def main() -> None:
+    narrate.start("A diff hunk hides who can reach the changed code; the context pack "
+                  "adds the whole function, what it calls and who calls it.",
+                  "Chapter 5, Topic 45")
     repo, key = target_and_key()
     entry = next(e for e in key if e["id"] == "sqli")
     sha, line = entry["sha"], entry["expected"][0]["line"]
+
+    narrate.step(1, f"Put the sqli seed's diff hunk next to its context pack ({sha[:7]})",
+                 "Left is all a diff-only reviewer sees: the changed lines plus git's 3 "
+                 "lines of context. Right is what reviewer/context.py builds from the "
+                 "syntax tree at the commit. Long lines wrap onto an indented next line.")
     hunk = git(repo, "show", "--no-color", "--format=", "-U3", sha, "--", "app.py").stdout
     hunk = hunk[hunk.index("@@"):]
-
+    pack = build_pack(sha, repo)
     banner("sqli: the hunk versus the context pack")
-    side_by_side(hunk, build_pack(sha, repo))
+    side_by_side(hunk, pack)
+    narrate.result(f"The hunk is {len(hunk.splitlines())} lines. The pack is "
+                   f"{len(pack.splitlines())} lines ({len(pack):,} characters; the cap is "
+                   f"{PACK_LIMIT:,}). The route decorator is "
+                   f"{'in' if '@app.route' in hunk else 'missing from'} the hunk and "
+                   f"{'in' if '@app.route' in pack else 'missing from'} the pack.")
 
+    # Decorators that git's 3 context lines happened to include: luck of distance.
+    lucky = [l[1:].strip() for l in hunk.splitlines()
+             if l[1:].strip().startswith("@") and not l.startswith("@@")]
+    narrate.step(2, "List what the changed lines alone (git diff -U0) leave unknown",
+                 (f"Git's 3 context lines happened to show {', '.join(lucky)}. That is luck "
+                  if lucky else "Git's 3 context lines showed no decorator. Either way, "
+                  "what the hunk shows is luck ") +
+                 "of distance, so we drop the context and ask what is still missing.")
     banner("What the changed lines alone (git diff -U0) leave unknown")
     source = git(repo, "show", f"{sha}:app.py").stdout
     bare = git(repo, "show", "--no-color", "--format=", "-U0", sha, "--", "app.py").stdout
-    for item in unknowns(bare[bare.index("@@"):], source, line, sha, repo):
-        print(f"  - {item}")
-    print("\n  A reviewer that sees only the hunk has to guess all of this, or spend tool calls on it.")
+    items = unknowns(bare[bare.index("@@"):], source, line, sha, repo)
+    for item in items:
+        print(textwrap.fill(item, narrate.WIDTH, initial_indent="  - ", subsequent_indent="    "))
+    decorators = sum(item.startswith("Decorator") for item in items)
+    narrate.result(f"{len(items)} questions the changed lines cannot answer, "
+                   f"{decorators} of them about decorators that decide who can reach the "
+                   "code. The pack answers every one.")
+    narrate.expect(decorators > 0, "at least one decorator outside the changed lines",
+                   f"{decorators}", "the sqli seed in scripts/seeds.py changed shape")
+    narrate.say("A reviewer that sees only the hunk has to guess all of this, or spend tool "
+                "calls on it.")
+    narrate.shows("Whether a bug is exploitable depends on code the diff does not show: "
+                  "the route, the login check, where the input comes from. Building that "
+                  "context with a parser, before the model starts, gives it the facts "
+                  "instead of leaving it to guess or to spend tool calls looking.")
 
 
 if __name__ == "__main__":

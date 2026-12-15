@@ -131,6 +131,13 @@ exits 0, or `"status": "incomplete"` with a `stop_reason` (`max_steps`,
 and exits 2. An incomplete run never prints a findings list. `--trace`
 prints each step (plan, tool call, observation, tokens) to stderr.
 
+Demos in `demos/chN/` narrate themselves for a projector: what the demo
+shows, each step and why, what actually happened in this run (with
+"Expected X, got Y." when a run does not show the point), and a closing
+"What this shows:". Where the trainer must act by hand, the demo says exactly
+what to do and waits for Enter. `--quiet` prints only the tables (the tests use
+it). The helper is [demos/narrate.py](demos/narrate.py).
+
 ### Chapter 1 code map
 
 | File | Topics | What it shows |
