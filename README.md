@@ -70,7 +70,8 @@ parses that JSON, raises a timeout error when one attempt exceeds
 between retries. `max_retries=0` (what the Temporal worker sets) is a single
 attempt, so Temporal keeps the retry schedule. OpenRouter has no
 token-counting endpoint, so the context guard estimates tokens from the
-request's size.
+request's size. Watch a 429, a dropped connection, and a timeout recover,
+then one real call: `python -m demos.ch0.d01_recover`.
 Results vary by model: the course's expectations were tuned on Claude.
 Add your models' prices to `config/pricing.json` for cost reports.
 
