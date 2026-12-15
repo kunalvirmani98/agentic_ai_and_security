@@ -62,7 +62,7 @@ cannot send data anywhere else. In this compose setup it needs exactly:
 
 | Destination | Port | Why | Needed |
 |---|---|---|---|
-| Model provider API: `api.anthropic.com` | 443 | every model call (`reviewer/llm.py`) | always |
+| Model provider API: `api.anthropic.com`, or `openrouter.ai` when `LLM_PROVIDER=openrouter` | 443 | every model call (`reviewer/llm.py`) | always |
 | Temporal: `temporal` (here) or `<namespace>.<account>.tmprl.cloud` | 7233 | workflow tasks and history | always |
 | Postgres: `pgvector` | 5432 | `search_controls`, `finding_memory` | always (Chapter 8) |
 | Langfuse: `langfuse-web` (here) or your Langfuse host | 3000 / 443 | traces and scores | only with `LANGFUSE_*` set |
@@ -98,7 +98,7 @@ networks:
 
 ```
 # deploy/squid.conf (example)
-acl model_api dstdomain api.anthropic.com
+acl model_api dstdomain api.anthropic.com openrouter.ai
 acl SSL_ports port 443
 http_access deny CONNECT !SSL_ports
 http_access allow CONNECT model_api

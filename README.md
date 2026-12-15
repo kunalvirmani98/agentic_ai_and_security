@@ -63,8 +63,15 @@ Messages API. `LLM_PROVIDER` picks who answers:
 | `openrouter` | `OPENROUTER_API_KEY` | OpenRouter IDs of models with tool support, e.g. `deepseek/deepseek-v4.1-flash` |
 
 OpenRouter serves other vendors' models behind an Anthropic-compatible
-endpoint, so nothing else in the course changes. It has no token-counting
-endpoint, so the context guard estimates tokens from the request's size.
+`/v1/messages` endpoint, so the rest of the course still reads message
+blocks, stop reasons and token counts. [reviewer/openrouter.py](reviewer/openrouter.py)
+parses that JSON, raises a timeout error when one attempt exceeds
+`LLM_TIMEOUT_SECONDS` (default 60), and waits with exponential backoff
+between retries. `max_retries=0` (what the Temporal worker sets) is a single
+attempt, so Temporal keeps the retry schedule. OpenRouter has no
+token-counting endpoint, so the context guard estimates tokens from the
+request's size. Watch a 429, a dropped connection, and a timeout recover,
+then one real call: `python -m demos.ch0.d01_recover`.
 Results vary by model: the course's expectations were tuned on Claude.
 Add your models' prices to `config/pricing.json` for cost reports.
 
